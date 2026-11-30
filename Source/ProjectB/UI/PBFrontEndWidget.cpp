@@ -1,0 +1,380 @@
+#include "UI/PBFrontEndWidget.h"
+#include "UI/PBGameUserSettings.h"
+#include "ProjectBPlayerController.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/Border.h"
+#include "Components/Button.h"
+#include "Components/ComboBoxString.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
+#include "Components/ScrollBox.h"
+#include "Components/SizeBox.h"
+#include "Components/TextBlock.h"
+#include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
+#include "Engine/World.h"
+#include "HAL/PlatformTime.h"
+#include "Input/Reply.h"
+#include "InputCoreTypes.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Styling/SlateColor.h"
+
+#define LOCTEXT_NAMESPACE "PBFrontEnd"
+
+namespace
+{
+	const TArray<FString> Quality = {TEXT("Low"), TEXT("Medium"), TEXT("High"), TEXT("Epic")};
+	const TArray<FString> OffOn = {TEXT("Off"), TEXT("On")};
+	const TArray<FString> FPS = {TEXT("Unlimited"), TEXT("30"), TEXT("45"), TEXT("60"), TEXT("90"), TEXT("120"), TEXT("144")};
+	const TArray<FString> Percent = {TEXT("50"), TEXT("55"), TEXT("60"), TEXT("67"), TEXT("75"), TEXT("80"), TEXT("90"), TEXT("100")};
+	int32 Nearest(const TArray<FString>& Options, float Value)
+	{
+		int32 Best = 0;
+		float Distance = TNumericLimits<float>::Max();
+		for (int32 I = 0; I < Options.Num(); ++I)
+		{
+			const float D = FMath::Abs(FCString::Atof(*Options[I]) - Value);
+			if (D < Distance) { Distance = D; Best = I; }
+		}
+		return Best;
+	}
+}
+
+TSharedRef<SWidget> UPBFrontEndWidget::RebuildWidget()
+{
+	if (WidgetTree && !WidgetTree->RootWidget)
+	{
+		SetIsFocusable(true);
+		auto* Back = WidgetTree->ConstructWidget<UBorder>();
+		Back->SetBrushColor(FLinearColor(0.012f, 0.018f, 0.03f, 0.93f));
+		Back->SetPadding(FMargin(24.f));
+		Back->SetHorizontalAlignment(HAlign_Center);
+		Back->SetVerticalAlignment(VAlign_Fill);
+		WidgetTree->RootWidget = Back;
+
+		auto* Size = WidgetTree->ConstructWidget<USizeBox>();
+		Size->SetWidthOverride(680.f);
+		Back->SetContent(Size);
+		auto* Scroll = WidgetTree->ConstructWidget<UScrollBox>();
+		Size->SetContent(Scroll);
+		Page = WidgetTree->ConstructWidget<UVerticalBox>();
+		Scroll->AddChild(Page);
+		ShowMain();
+	}
+	return Super::RebuildWidget();
+}
+
+void UPBFrontEndWidget::ResetPage(const FText& Title)
+{
+	if (!Page) return;
+	Choices.Empty();
+	Notice = nullptr;
+	Page->ClearChildren();
+	AddText(LOCTEXT("Brand", "PROJECT B  /  DEVELOPMENT BUILD"), 14);
+	AddText(Title, 32);
+}
+
+UTextBlock* UPBFrontEndWidget::AddText(const FText& Text, int32 Size)
+{
+	auto* Label = WidgetTree->ConstructWidget<UTextBlock>();
+	Label->SetText(Text);
+	FSlateFontInfo Font = Label->GetFont();
+	Font.Size = Size;
+	Label->SetFont(Font);
+	Label->SetColorAndOpacity(FSlateColor(FLinearColor(0.91f, 0.94f, 0.98f, 1.f)));
+	Label->SetAutoWrapText(true);
+	Page->AddChildToVerticalBox(Label)->SetPadding(FMargin(4.f, 7.f));
+	return Label;
+}
+
+UButton* UPBFrontEndWidget::AddButton(const FText& Text, FName Handler)
+{
+	auto* Button = WidgetTree->ConstructWidget<UButton>();
+	auto* Label = WidgetTree->ConstructWidget<UTextBlock>();
+	Label->SetText(Text);
+	FSlateFontInfo Font = Label->GetFont();
+	Font.Size = 19;
+	Label->SetFont(Font);
+	Label->SetColorAndOpacity(FSlateColor(FLinearColor::White));
+	Button->SetBackgroundColor(FLinearColor(0.13f, 0.24f, 0.35f, 1.f));
+	Button->AddChild(Label);
+	FScriptDelegate Click;
+	Click.BindUFunction(this, Handler);
+	Button->OnClicked.Add(Click);
+	Page->AddChildToVerticalBox(Button)->SetPadding(FMargin(4.f, 5.f));
+	return Button;
+}
+
+void UPBFrontEndWidget::AddChoice(FName Id, const FText& Text, const TArray<FString>& Options, int32 Index)
+{
+	auto* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
+	auto* Label = WidgetTree->ConstructWidget<UTextBlock>();
+	Label->SetText(Text);
+	Label->SetColorAndOpacity(FSlateColor(FLinearColor::White));
+	auto* Left = Row->AddChildToHorizontalBox(Label);
+	Left->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	Left->SetVerticalAlignment(VAlign_Center);
+	auto* Combo = WidgetTree->ConstructWidget<UComboBoxString>();
+	for (const FString& Option : Options) Combo->AddOption(Option);
+	if (!Options.IsEmpty()) Combo->SetSelectedIndex(FMath::Clamp(Index, 0, Options.Num()-1));
+	auto* Right = Row->AddChildToHorizontalBox(Combo);
+	Right->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	Choices.Add(Id, Combo);
+	Page->AddChildToVerticalBox(Row)->SetPadding(FMargin(4.f, 6.f));
+}
+
+int32 UPBFrontEndWidget::Choice(FName Id, int32 Fallback) const
+{
+	if (const auto* Combo = Choices.Find(Id))
+		if (Combo->Get() && (*Combo)->GetSelectedIndex() != INDEX_NONE)
+			return (*Combo)->GetSelectedIndex();
+	return Fallback;
+}
+
+void UPBFrontEndWidget::SetNotice(const FText& Text)
+{
+	if (!Notice) Notice = AddText(Text, 15);
+	else Notice->SetText(Text);
+}
+
+void UPBFrontEndWidget::ShowMain()
+{
+	CancelVideoPreview();
+	bSettingsPage = false;
+	ResetPage(LOCTEXT("Main", "Main menu"));
+	AddText(LOCTEXT("Intro", "Exploration prototype / university development sandbox"));
+	AddButton(LOCTEXT("Play", "Play / Resume"), GET_FUNCTION_NAME_CHECKED(UPBFrontEndWidget, Resume));
+	AddButton(LOCTEXT("Display", "Display settings"), GET_FUNCTION_NAME_CHECKED(UPBFrontEndWidget, ShowDisplay));
+	AddButton(LOCTEXT("Graphics", "Graphics and performance"), GET_FUNCTION_NAME_CHECKED(UPBFrontEndWidget, ShowGraphics));
+	AddButton(LOCTEXT("Quit", "Quit game"), GET_FUNCTION_NAME_CHECKED(UPBFrontEndWidget, Quit));
+	AddText(LOCTEXT("Hint", "Esc or F10 opens the menu during gameplay."), 14);
+}
+
+void UPBFrontEndWidget::ShowDisplay()
+{
+	bSettingsPage = true;
+	ResetPage(LOCTEXT("DisplayTitle", "Display"));
+	auto* S = UPBGameUserSettings::Get();
+	if (!S) { SetNotice(LOCTEXT("NoSettings", "Game user settings are unavailable.")); }
+	else
+	{
+		Resolutions = {FIntPoint(1280,720), FIntPoint(1280,800), FIntPoint(1600,900), FIntPoint(1920,1080), FIntPoint(1920,1200), FIntPoint(2560,1440), FIntPoint(2560,1600), FIntPoint(3840,2160)};
+		Resolutions.AddUnique(S->GetDesktopResolution());
+		Resolutions.AddUnique(S->GetScreenResolution());
+		Resolutions.RemoveAll([](const FIntPoint& P){ return P.X <= 0 || P.Y <= 0; });
+		Resolutions.Sort([](const FIntPoint& A, const FIntPoint& B){ return A.X == B.X ? A.Y < B.Y : A.X < B.X; });
+		TArray<FString> Labels;
+		for (const auto& R : Resolutions) Labels.Add(FString::Printf(TEXT("%d x %d"), R.X, R.Y));
+		AddChoice("resolution", LOCTEXT("Resolution", "Output resolution"), Labels, Resolutions.IndexOfByKey(S->GetScreenResolution()));
+		AddChoice("window", LOCTEXT("Mode", "Window mode"), {TEXT("Fullscreen"),TEXT("Borderless"),TEXT("Windowed")}, int32(S->GetFullscreenMode()));
+		AddChoice("vsync", LOCTEXT("Vsync", "Vertical sync"), OffOn, S->IsVSyncEnabled() ? 1 : 0);
+		AddChoice("fps", LOCTEXT("FPS", "Frame rate limit"), FPS, Nearest(FPS, S->GetFrameRateLimit()));
+		AddButton(LOCTEXT("ApplyDisplay", "Apply display settings"), GET_FUNCTION_NAME_CHECKED(UPBFrontEndWidget, ApplyDisplay));
+		if (GetWorld()->WorldType == EWorldType::PIE)
+			SetNotice(LOCTEXT("PIE", "PIE: window mode and output resolution are not changed. Test these in Standalone."));
+	}
+	AddButton(LOCTEXT("Back", "Back"), GET_FUNCTION_NAME_CHECKED(UPBFrontEndWidget, ShowMain));
+}
+
+void UPBFrontEndWidget::ShowGraphics()
+{
+	bSettingsPage = true;
+	ResetPage(LOCTEXT("GraphicsTitle", "Graphics and performance"));
+	auto* S = UPBGameUserSettings::Get();
+	if (S)
+	{
+		AddText(LOCTEXT("PresetTitle", "Quick presets (apply immediately)"), 16);
+		AddButton(LOCTEXT("Laptop", "Laptop / integrated GPU"), GET_FUNCTION_NAME_CHECKED(UPBFrontEndWidget, Laptop));
+		AddButton(LOCTEXT("Balanced", "Balanced"), GET_FUNCTION_NAME_CHECKED(UPBFrontEndWidget, Balanced));
+		AddButton(LOCTEXT("Desktop", "Desktop / Lumen High"), GET_FUNCTION_NAME_CHECKED(UPBFrontEndWidget, Desktop));
+		AddButton(LOCTEXT("Ultra", "Ultra / Lumen Epic"), GET_FUNCTION_NAME_CHECKED(UPBFrontEndWidget, Ultra));
+		AddChoice("view", LOCTEXT("View", "View distance"), Quality, S->GetViewDistanceQuality());
+		AddChoice("shadows", LOCTEXT("Shadows", "Shadows"), Quality, S->GetShadowQuality());
+		AddChoice("textures", LOCTEXT("Textures", "Textures"), Quality, S->GetTextureQuality());
+		AddChoice("effects", LOCTEXT("Effects", "Effects"), Quality, S->GetVisualEffectQuality());
+		AddChoice("post", LOCTEXT("Post", "Post processing"), Quality, S->GetPostProcessingQuality());
+		AddChoice("foliage", LOCTEXT("Foliage", "Foliage"), Quality, S->GetFoliageQuality());
+		AddChoice("shading", LOCTEXT("Shading", "Shading"), Quality, S->GetShadingQuality());
+		AddChoice("aa", LOCTEXT("AA", "Anti-aliasing quality"), Quality, S->GetAntiAliasingQuality());
+		AddChoice("gi", LOCTEXT("GI", "Global illumination (High/Epic: Lumen)"), Quality, S->GetGlobalIlluminationQuality());
+		AddChoice("reflections", LOCTEXT("Reflections", "Reflections (High/Epic: Lumen)"), Quality, S->GetReflectionQuality());
+		TArray<FString> Upscalers = {TEXT("Native / TAA"), TEXT("TAAU"), TEXT("TSR")};
+		if (UPBGameUserSettings::HasFSRPlugin()) Upscalers.Add(TEXT("AMD FSR"));
+		AddChoice("upscale", LOCTEXT("Upscale", "Upscaler"), Upscalers,
+			S->Upscaler == EPBUpscaler::FSR && Upscalers.Num() == 3 ? 2 : int32(S->Upscaler));
+		float Normalized, Current, Minimum, Maximum;
+		S->GetResolutionScaleInformationEx(Normalized, Current, Minimum, Maximum);
+		AddChoice("scale", LOCTEXT("Scale", "Internal render resolution (%)"), Percent, Nearest(Percent, Current));
+		AddChoice("fsr", LOCTEXT("FSRMode", "FSR quality (FSR only)"), {TEXT("Native AA"),TEXT("Quality"),TEXT("Balanced"),TEXT("Performance"),TEXT("Ultra Performance")}, S->FSRQuality);
+		AddChoice("dynamic", LOCTEXT("Dynamic", "Dynamic resolution (TSR/TAAU)"), OffOn, S->IsDynamicResolutionEnabled()?1:0);
+		AddChoice("target", LOCTEXT("Target", "Dynamic target FPS"), {TEXT("30"),TEXT("45"),TEXT("60"),TEXT("90"),TEXT("120")}, Nearest({TEXT("30"),TEXT("45"),TEXT("60"),TEXT("90"),TEXT("120")}, S->DynamicTargetFPS));
+		AddChoice("min", LOCTEXT("Min", "Minimum dynamic scale (%)"), Percent, Nearest(Percent, S->DynamicMinPercent));
+		AddChoice("max", LOCTEXT("Max", "Maximum dynamic scale (%)"), Percent, Nearest(Percent, S->DynamicMaxPercent));
+		AddChoice("blur", LOCTEXT("Blur", "Motion blur"), OffOn, S->bPBMotionBlur?1:0);
+		AddButton(LOCTEXT("ApplyGraphics", "Apply graphics settings"), GET_FUNCTION_NAME_CHECKED(UPBFrontEndWidget, ApplyGraphics));
+		SetNotice(UPBGameUserSettings::HasFSRPlugin()
+			? LOCTEXT("FSRFound", "FSR plugin detected; GPU/driver support is determined by the plugin. Dynamic resolution is disabled when FSR or Native is selected.")
+			: LOCTEXT("FSRMissing", "FSR plugin not detected. Native, TAAU and TSR remain available. Dynamic resolution requires platform support."));
+	}
+	else SetNotice(LOCTEXT("NoGraphics", "Game user settings are unavailable."));
+	AddButton(LOCTEXT("Back", "Back"), GET_FUNCTION_NAME_CHECKED(UPBFrontEndWidget, ShowMain));
+}
+
+void UPBFrontEndWidget::ApplyPreset(int32 Preset)
+{
+	if (auto* S = UPBGameUserSettings::Get())
+	{
+		S->SetGraphicsPreset(static_cast<EPBGraphicsPreset>(Preset));
+		S->ApplyNonResolutionSettings();
+		S->SaveSettings();
+		ShowGraphics();
+		SetNotice(LOCTEXT("PresetApplied", "Preset applied and saved on this computer."));
+	}
+}
+void UPBFrontEndWidget::Laptop() { ApplyPreset(0); }
+void UPBFrontEndWidget::Balanced() { ApplyPreset(1); }
+void UPBFrontEndWidget::Desktop() { ApplyPreset(2); }
+void UPBFrontEndWidget::Ultra() { ApplyPreset(3); }
+
+void UPBFrontEndWidget::ApplyGraphics()
+{
+	auto* S = UPBGameUserSettings::Get();
+	if (!S) return;
+	S->SetViewDistanceQuality(Choice("view"));
+	S->SetShadowQuality(Choice("shadows"));
+	S->SetTextureQuality(Choice("textures"));
+	S->SetVisualEffectQuality(Choice("effects"));
+	S->SetPostProcessingQuality(Choice("post"));
+	S->SetFoliageQuality(Choice("foliage"));
+	S->SetShadingQuality(Choice("shading"));
+	S->SetAntiAliasingQuality(Choice("aa"));
+	S->SetGlobalIlluminationQuality(Choice("gi"));
+	S->SetReflectionQuality(Choice("reflections"));
+	S->Upscaler = static_cast<EPBUpscaler>(Choice("upscale",2));
+	S->SetResolutionScaleValueEx(FCString::Atof(*Percent[Choice("scale",7)]));
+	S->FSRQuality = Choice("fsr",1);
+	S->SetDynamicResolutionEnabled(Choice("dynamic") == 1);
+	const int32 Targets[] = {30,45,60,90,120};
+	S->DynamicTargetFPS = Targets[Choice("target")];
+	S->DynamicMinPercent = FCString::Atof(*Percent[Choice("min")]);
+	S->DynamicMaxPercent = FCString::Atof(*Percent[Choice("max",7)]);
+	S->bPBMotionBlur = Choice("blur") == 1;
+	S->ApplyNonResolutionSettings();
+	S->SaveSettings();
+	ShowGraphics();
+	SetNotice(LOCTEXT("GraphicsSaved", "Graphics settings applied and saved. Dynamic resolution is conditional on platform support."));
+}
+
+void UPBFrontEndWidget::ApplyDisplay()
+{
+	auto* S = UPBGameUserSettings::Get();
+	if (!S || bVideoPending) return;
+	S->SetVSyncEnabled(Choice("vsync") == 1);
+	S->SetFrameRateLimit(FCString::Atof(*FPS[Choice("fps")]));
+	S->ApplyNonResolutionSettings();
+	if (GetWorld()->WorldType == EWorldType::PIE || !Resolutions.IsValidIndex(Choice("resolution")))
+	{
+		S->SaveSettings();
+		SetNotice(LOCTEXT("PIESaved", "VSync and FPS limit saved; output mode unchanged."));
+		return;
+	}
+	OldResolution = S->GetScreenResolution();
+	OldWindowMode = S->GetFullscreenMode();
+	const FIntPoint NewResolution = Resolutions[Choice("resolution")];
+	const auto NewMode = static_cast<EWindowMode::Type>(Choice("window"));
+	if (NewResolution == OldResolution && NewMode == OldWindowMode)
+	{
+		S->SaveSettings();
+		SetNotice(LOCTEXT("DisplaySaved", "Display settings saved."));
+		return;
+	}
+	// Save non-video changes with old mode before preview; a crash cannot persist the unconfirmed mode.
+	S->ConfirmVideoMode();
+	S->SaveSettings();
+	S->SetScreenResolution(NewResolution);
+	S->SetFullscreenMode(NewMode);
+	S->ApplyResolutionSettings(false);
+	bVideoPending = true;
+	VideoDeadline = FPlatformTime::Seconds() + 15.0;
+	ResetPage(LOCTEXT("Confirm", "Keep this display mode?"));
+	AddButton(LOCTEXT("Keep", "Keep changes"), GET_FUNCTION_NAME_CHECKED(UPBFrontEndWidget, KeepVideo));
+	AddButton(LOCTEXT("Revert", "Revert changes"), GET_FUNCTION_NAME_CHECKED(UPBFrontEndWidget, RevertVideo));
+	VideoTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UPBFrontEndWidget::TickVideo), 0.2f);
+	TickVideo(0.f);
+}
+
+bool UPBFrontEndWidget::TickVideo(float)
+{
+	if (!bVideoPending) return false;
+	const int32 Seconds = FMath::Max(0, FMath::CeilToInt(VideoDeadline - FPlatformTime::Seconds()));
+	if (!Seconds)
+	{
+		VideoTicker.Reset();
+		RevertVideo();
+		return false;
+	}
+	SetNotice(FText::Format(LOCTEXT("Countdown", "Reverting automatically in {0} seconds."), FText::AsNumber(Seconds)));
+	return true;
+}
+
+void UPBFrontEndWidget::KeepVideo()
+{
+	if (!bVideoPending) return;
+	bVideoPending = false;
+	if (VideoTicker.IsValid()) FTSTicker::GetCoreTicker().RemoveTicker(VideoTicker);
+	VideoTicker.Reset();
+	if (auto* S = UPBGameUserSettings::Get()) { S->ConfirmVideoMode(); S->SaveSettings(); }
+	ShowDisplay();
+	SetNotice(LOCTEXT("Kept", "Display mode confirmed."));
+}
+
+void UPBFrontEndWidget::CancelVideoPreview()
+{
+	if (!bVideoPending) return;
+	bVideoPending = false;
+	if (VideoTicker.IsValid()) FTSTicker::GetCoreTicker().RemoveTicker(VideoTicker);
+	VideoTicker.Reset();
+	if (auto* S = UPBGameUserSettings::Get())
+	{
+		S->SetScreenResolution(OldResolution);
+		S->SetFullscreenMode(OldWindowMode.GetValue());
+		S->ApplyResolutionSettings(false);
+		S->ConfirmVideoMode();
+		S->SaveSettings();
+	}
+}
+
+void UPBFrontEndWidget::RevertVideo()
+{
+	CancelVideoPreview();
+	ShowDisplay();
+	SetNotice(LOCTEXT("Reverted", "Previous display mode restored."));
+}
+
+void UPBFrontEndWidget::Resume()
+{
+	if (auto* PC = Cast<AProjectBPlayerController>(GetOwningPlayer()))
+		PC->CloseProjectBMenu();
+}
+void UPBFrontEndWidget::Quit()
+{
+	CancelVideoPreview();
+	UKismetSystemLibrary::QuitGame(this, GetOwningPlayer(), EQuitPreference::Quit, false);
+}
+void UPBFrontEndWidget::NativeDestruct()
+{
+	CancelVideoPreview();
+	Super::NativeDestruct();
+}
+FReply UPBFrontEndWidget::NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
+{
+	if (Event.GetKey() == EKeys::Escape || Event.GetKey() == EKeys::F10)
+	{
+		if (bVideoPending) RevertVideo();
+		else if (bSettingsPage) ShowMain();
+		else Resume();
+		return FReply::Handled();
+	}
+	return Super::NativeOnKeyDown(Geometry, Event);
+}
+#undef LOCTEXT_NAMESPACE

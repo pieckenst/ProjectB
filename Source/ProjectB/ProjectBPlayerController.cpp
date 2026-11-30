@@ -9,6 +9,12 @@
 #include "Blueprint/UserWidget.h"
 #include "ProjectB.h"
 #include "Widgets/Input/SVirtualJoystick.h"
+#include "UI/PBFrontEndWidget.h"
+#include "UI/PBGameUserSettings.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "InputCoreTypes.h"
 
 AProjectBPlayerController::AProjectBPlayerController()
 {
@@ -19,6 +25,23 @@ AProjectBPlayerController::AProjectBPlayerController()
 void AProjectBPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
+
+	if (IsLocalPlayerController() && GetNetMode() == NM_Standalone)
+	{
+		const bool bPIE = GetWorld()->WorldType == EWorldType::PIE;
+		if (!bPIE)
+		{
+			if (auto* Settings = UPBGameUserSettings::Get())
+			{
+				Settings->ApplyNonResolutionSettings();
+			}
+			if (UGameplayStatics::GetCurrentLevelName(this, true) == TEXT("Lvl_FirstPerson")
+				&& !FParse::Param(FCommandLine::Get(), TEXT("PBNoMenu")))
+			{
+				OpenProjectBMenu();
+			}
+		}
+	}
 
 	
 	// only spawn touch controls on local player controllers
@@ -44,6 +67,11 @@ void AProjectBPlayerController::BeginPlay()
 void AProjectBPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
+	if (IsLocalPlayerController() && InputComponent)
+	{
+		InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &AProjectBPlayerController::OpenProjectBMenu);
+		InputComponent->BindKey(EKeys::F10, IE_Pressed, this, &AProjectBPlayerController::OpenProjectBMenu);
+	}
 
 	// only add IMCs for local player controllers
 	if (IsLocalPlayerController())
@@ -73,4 +101,38 @@ bool AProjectBPlayerController::ShouldUseTouchControls() const
 {
 	// are we on a mobile platform? Should we force touch?
 	return SVirtualJoystick::ShouldDisplayTouchInterface() || bForceTouchControls;
+}
+
+void AProjectBPlayerController::OpenProjectBMenu()
+{
+	if (FrontEnd || !IsLocalPlayerController() || GetNetMode() != NM_Standalone)
+		return;
+
+	FrontEnd = CreateWidget<UPBFrontEndWidget>(this, UPBFrontEndWidget::StaticClass());
+	if (!FrontEnd)
+		return;
+
+	bMenuPreviousCursor = bShowMouseCursor;
+	bMenuOwnsPause = !UGameplayStatics::IsGamePaused(this) && SetPause(true);
+	FrontEnd->AddToPlayerScreen(100);
+	bShowMouseCursor = true;
+	FInputModeUIOnly Mode;
+	Mode.SetWidgetToFocus(FrontEnd->TakeWidget());
+	Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+	SetInputMode(Mode);
+	FrontEnd->SetKeyboardFocus();
+}
+
+void AProjectBPlayerController::CloseProjectBMenu()
+{
+	if (!FrontEnd)
+		return;
+	FrontEnd->CancelVideoPreview();
+	FrontEnd->RemoveFromParent();
+	FrontEnd = nullptr;
+	if (bMenuOwnsPause)
+		SetPause(false);
+	bMenuOwnsPause = false;
+	bShowMouseCursor = bMenuPreviousCursor;
+	SetInputMode(FInputModeGameOnly());
 }
