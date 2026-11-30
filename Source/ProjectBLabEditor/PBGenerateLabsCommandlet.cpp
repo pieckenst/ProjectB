@@ -246,7 +246,8 @@ namespace
 			Connect(G,Then(Print),T->GetPlayFromStartPin());
 			Connect(G,Then(Custom),T->GetPlayFromStartPin());
 			Connect(G,T->GetUpdatePin(),Exec(Intensity));
-			Connect(G,T->GetTrackPin(TEXT("Intensity")),Intensity?Intensity->FindPin(TEXT("Intensity")):nullptr);
+			// Use the exported UEdGraphNode API: GetTrackPin is not exported by installed UE 5.8.4.
+			Connect(G,T->FindPin(FName(TEXT("Intensity")), EGPD_Output),Intensity?Intensity->FindPin(TEXT("Intensity")):nullptr);
 		}
 		else
 		{
@@ -337,7 +338,7 @@ namespace
 		Connect(G,Branch->FindPin(UEdGraphSchema_K2::PN_Else),Timeline->GetReversePin());
 		auto* Set=Call(G,APBLabChest::StaticClass(),TEXT("SetLidAlpha"),950,0);
 		Connect(G,Timeline->GetUpdatePin(),Exec(Set));
-		Connect(G,Timeline->GetTrackPin(TEXT("Alpha")),Set?Set->FindPin(TEXT("Value")):nullptr);
+		Connect(G,Timeline->FindPin(FName(TEXT("Alpha")), EGPD_Output),Set?Set->FindPin(TEXT("Value")):nullptr);
 		auto* Finish=Call(G,APBLabChest::StaticClass(),TEXT("CompleteLidAnimation"),950,240);
 		Connect(G,Timeline->GetFinishedPin(),Exec(Finish));
 		if (Before!=Failures||!Compile(BP)) return nullptr;
