@@ -11,7 +11,7 @@ class UPBFrontEndWidget;
 class UGameViewportClient;
 class IInputProcessor;
 class SWidget;
-class FKey;
+struct FKey;
 class UWorld;
 
 /**

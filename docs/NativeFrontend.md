@@ -12,7 +12,7 @@ This change adds a C++/UMG frontend via UPBMenuSubsystem, an automatically insta
 
 ## Level transitions and UI ownership
 
-The subsystem survives map travel, releases widget ownership on old-world cleanup, restores captured viewport input flags, and avoids retaining old controllers. Closing normally restores previous Slate focus and approximates the previous input mode from viewport/cursor flags; arbitrary third-party UI input policies may require their own reactivation hook. F10 is reserved for ProjectB. In embedded PIE the hotkey is scoped to the game viewport/menu focus to avoid editor-wide interception. The first map may be an RPG main menu; use -PBNoMenu or set bOpenAtStartup=False in [/Script/ProjectB.PBMenuSubsystem] in DefaultGame.ini to disable the one-time overlay without disabling the hotkeys.
+The subsystem survives map travel, releases widget ownership on old-world cleanup, restores captured viewport input flags, and avoids retaining old controllers. Closing normally restores previous Slate focus and approximates the previous input mode from viewport/cursor flags; arbitrary third-party UI input policies may require their own reactivation hook. F10 is reserved for ProjectB. In embedded PIE the hotkey is scoped to the game viewport, its game-layer ancestor and menu focus to avoid editor-wide interception. The first Slate user/primary local player owns the shortcut; other local players do not get independent menus. The first map may be an RPG main menu; use -PBNoMenu or set bOpenAtStartup=False in [/Script/ProjectB.PBMenuSubsystem] in DefaultGame.ini to disable the one-time overlay without disabling the hotkeys.
 
 ## Graphics
 

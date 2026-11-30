@@ -85,8 +85,8 @@ UGameViewportClient* UPBMenuSubsystem::ResolveViewport() const
 bool UPBMenuSubsystem::IsPrimaryPlayer() const
 {
 	const ULocalPlayer* LP = GetLocalPlayer();
-	const auto* Viewport = ResolveViewport();
-	const UGameInstance* GI = Viewport ? Viewport->GetGameInstance() : nullptr;
+	auto* Viewport = ResolveViewport();
+	UGameInstance* GI = Viewport ? Viewport->GetGameInstance() : nullptr;
 	return LP && GI && GI->GetFirstGamePlayer() == LP;
 }
 
@@ -116,7 +116,7 @@ bool UPBMenuSubsystem::Tick(float)
 		|| !FrontEnd->IsInViewport()))
 		CloseInternal(false);
 
-	if (!PC || bStartupHandled) return true;
+	if (!PC || bStartupHandled || !ResolveViewport()->GetGameViewportWidget()) return true;
 	// Never rely on the name of a level or a specific GameMode.
 	// Open once per local-player session, not on every level transition.
 	bStartupHandled = true;
@@ -259,23 +259,39 @@ bool UPBMenuSubsystem::HandleMenuKey(const FKey& Key, int32 UserIndex)
 	if (!Focus || !ViewportWidget) return false;
 
 	const bool bInViewport = FocusIsInside(Slate,Focus,ViewportWidget);
+	// Player overlays are normally siblings of SViewport under SGameLayerManager.
+	// Locate that common ancestor without casting to a private engine implementation.
+	bool bInGameLayer = false;
+	FWidgetPath ViewportPath;
+	if (Slate.GeneratePathToWidgetUnchecked(ViewportWidget.ToSharedRef(), ViewportPath))
+	{
+		for (int32 I=ViewportPath.Widgets.Num()-1; I>=0; --I)
+		{
+			const auto& Candidate = ViewportPath.Widgets[I].Widget;
+			if (Candidate->GetType() == FName(TEXT("SGameLayerManager")))
+			{
+				bInGameLayer = FocusIsInside(Slate, Focus, Candidate);
+				break;
+			}
+		}
+	}
 	const bool bInMenu = FrontEnd && FocusIsInside(Slate,Focus,FrontEnd->GetCachedWidget());
 	// In packaged/standalone game windows, a UMG layer may be a sibling of SViewport.
 	// Never use a shared editor window as a fallback for embedded PIE.
 	const bool bPIE = PC->GetWorld()->WorldType == EWorldType::PIE;
 	const auto GameWindow = Viewport->GetWindow();
 	const bool bInGameWindow = !bPIE && GameWindow && Slate.FindWidgetWindow(Focus.ToSharedRef()) == GameWindow;
-	if (!bInViewport && !bInMenu && !bInGameWindow) return false;
+	if (!bInViewport && !bInGameLayer && !bInMenu && !bInGameWindow) return false;
 
 	if (FrontEnd)
 	{
-		// Hold a GC-tracked widget through the synchronous back action.
+		// Back actions also cancel a pending display preview, if one is active.
 		FrontEnd->HandleMenuBack();
 		return true;
 	}
 	// F10 is reserved for the global frontend. Esc belongs to an existing modal
 	// RPG/UI screen when it has focus; in ordinary gameplay Esc opens our menu.
-	if (Key == EKeys::Escape && (Viewport->IgnoreInput() || Focus.Get() != ViewportWidget.Get()))
+	if (Key == EKeys::Escape && (Viewport->IgnoreInput() || !bInViewport || (PC->bShowMouseCursor && Focus.Get() != ViewportWidget.Get())))
 		return false;
 	return OpenMenu();
 }
