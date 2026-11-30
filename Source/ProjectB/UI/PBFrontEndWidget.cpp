@@ -1,6 +1,6 @@
 #include "UI/PBFrontEndWidget.h"
 #include "UI/PBGameUserSettings.h"
-#include "ProjectBPlayerController.h"
+#include "UI/PBMenuSubsystem.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
@@ -355,13 +355,19 @@ void UPBFrontEndWidget::RevertVideo()
 
 void UPBFrontEndWidget::Resume()
 {
-	if (auto* PC = Cast<AProjectBPlayerController>(GetOwningPlayer()))
-		PC->CloseProjectBMenu();
+	if (auto* Menu = UPBMenuSubsystem::FromController(GetOwningPlayer()))
+		Menu->CloseMenu();
 }
 void UPBFrontEndWidget::Quit()
 {
 	CancelVideoPreview();
 	UKismetSystemLibrary::QuitGame(this, GetOwningPlayer(), EQuitPreference::Quit, false);
+}
+void UPBFrontEndWidget::HandleMenuBack()
+{
+	if (bVideoPending) RevertVideo();
+	else if (bSettingsPage) ShowMain();
+	else Resume();
 }
 void UPBFrontEndWidget::NativeDestruct()
 {
@@ -372,9 +378,7 @@ FReply UPBFrontEndWidget::NativeOnKeyDown(const FGeometry& Geometry, const FKeyE
 {
 	if (Event.GetKey() == EKeys::Escape || Event.GetKey() == EKeys::F10)
 	{
-		if (bVideoPending) RevertVideo();
-		else if (bSettingsPage) ShowMain();
-		else Resume();
+		HandleMenuBack();
 		return FReply::Handled();
 	}
 	return Super::NativeOnKeyDown(Geometry, Event);

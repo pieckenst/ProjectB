@@ -8,7 +8,6 @@
 
 class UInputMappingContext;
 class UUserWidget;
-class UPBFrontEndWidget;
 
 /**
  *  Simple first person Player Controller
@@ -31,13 +30,6 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category="ProjectB|Menu")
 	void CloseProjectBMenu();
-
-private:
-	UPROPERTY(Transient)
-	TObjectPtr<UPBFrontEndWidget> FrontEnd;
-
-	bool bMenuOwnsPause = false;
-	bool bMenuPreviousCursor = false;
 
 protected:
 

@@ -1,14 +1,18 @@
 # ProjectB native frontend (UE 5.8)
 
-This change adds a C++/UMG frontend to the existing first-person controller. It does not replace the gameplay framework, PBCharacterMovement, RPG template, or any map assets.
+This change adds a C++/UMG frontend via UPBMenuSubsystem, an automatically instantiated LocalPlayer subsystem. It does not depend on map names or the selected PlayerController class. It does not replace the gameplay framework, PBCharacterMovement, RPG template, or any map assets.
 
 ## Build and launch
 
 1. Close the editor, regenerate project files if needed, build ProjectBEditor Win64 Development using the same UE 5.8 installation as the project.
-2. Launch Standalone or a packaged build of the existing Lvl_FirstPerson map. The frontend is a startup overlay on that map, not a separate empty menu level. Play/Resume dismisses it.
+2. Launch Standalone or a packaged build from any game map. The frontend is a startup overlay on the first playable map, not a separate empty menu level. Play/Resume dismisses it; travel does not reopen it.
 3. PIE skips automatic startup menu; F10 opens it manually (Esc may be intercepted by the editor). Use -PBNoMenu to skip automatic startup in standalone. Use -PBLaptop to apply the laptop preset once per process before normal gameplay; this does not automatically save unless settings are applied in the menu.
-4. The integration uses AProjectBPlayerController; game modes with unrelated controllers are not covered. The future dedicated main-menu map can use this widget/controller or a dedicated menu game mode.
-5. The menu is intentionally single-player only. No session/save-game features are implemented.
+4. The primary local player gets the menu regardless of the controller or GameMode. Use F10 from gameplay or an RPG UI; Esc opens from viewport gameplay and remains available to other focused modal UI. Existing ProjectB controller Blueprint calls forward to the subsystem. Any Blueprint can obtain it with FromController (or Get Local Player Subsystem) and call OpenMenu, CloseMenu, ToggleMenu.
+5. The frontend is primary-local-player only (shared graphics/display preferences). In standalone it pauses only if the world was not already paused. In network play it blocks local input without pausing the server. No independent split-screen menu, session/save-game features, or per-controller UI stack are implemented.
+
+## Level transitions and UI ownership
+
+The subsystem survives map travel, releases widget ownership on old-world cleanup, restores captured viewport input flags, and avoids retaining old controllers. Closing normally restores previous Slate focus and approximates the previous input mode from viewport/cursor flags; arbitrary third-party UI input policies may require their own reactivation hook. F10 is reserved for ProjectB. In embedded PIE the hotkey is scoped to the game viewport/menu focus to avoid editor-wide interception. The first map may be an RPG main menu; use -PBNoMenu or set bOpenAtStartup=False in [/Script/ProjectB.PBMenuSubsystem] in DefaultGame.ini to disable the one-time overlay without disabling the hotkeys.
 
 ## Graphics
 
@@ -25,7 +29,8 @@ Install AMD's compatible UE 5.8 FSR Upscaling plugin following https://gpuopen.c
 ## Manual acceptance checks (not executed in the authoring environment)
 
 - Build/UHT on UE 5.8; open Lvl_FirstPerson with its current Blueprint game mode/controller.
-- Standalone: startup overlay, Play, movement, F10, return to gameplay; PIE: no automatic overlay.
+- Standalone: launch FirstPerson, Horror, Shooter, RPG world/battle/menu and a new test map with a stock APlayerController. Verify startup overlay once, Play/Resume, F10 and return to existing UI. PIE: no automatic overlay; test viewport focus and F10.
+- Travel between maps while menu is open or a display preview is pending. Check cleanup, rollback, restored cursor/capture and no duplicate frontend. Check RPG modal screen keeps focus on close and standalone pause ownership; test local input in a network client separately.
 - Display: change window size; wait 15 seconds without clicking, check rollback; repeat and confirm. Restart and verify saved values.
 - Graphics: apply Laptop then Desktop; inspect GPU stats and actual Lumen/AA CVars; verify persistence after restart.
 - Try native, TAAU, TSR, dynamic resolution; validate on both RTX 3050 and Vega 7 and check RHI support.

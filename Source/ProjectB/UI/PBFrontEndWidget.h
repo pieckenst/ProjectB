@@ -19,6 +19,7 @@ class PROJECTB_API UPBFrontEndWidget : public UUserWidget
 	GENERATED_BODY()
 public:
 	void CancelVideoPreview();
+	void HandleMenuBack();
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 	virtual void NativeDestruct() override;
