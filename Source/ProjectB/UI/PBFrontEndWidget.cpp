@@ -29,6 +29,12 @@ namespace
 	const TArray<FString> OffOn = {TEXT("Off"), TEXT("On")};
 	const TArray<FString> FPS = {TEXT("Unlimited"), TEXT("30"), TEXT("45"), TEXT("60"), TEXT("90"), TEXT("120"), TEXT("144")};
 	const TArray<FString> Percent = {TEXT("50"), TEXT("55"), TEXT("60"), TEXT("67"), TEXT("75"), TEXT("80"), TEXT("90"), TEXT("100")};
+	template<typename T>
+	const T& SafeOption(const TArray<T>& Options,int32 Index,int32 Fallback=0)
+	{
+		check(!Options.IsEmpty());
+		return Options[Options.IsValidIndex(Index)?Index:FMath::Clamp(Fallback,0,Options.Num()-1)];
+	}
 	int32 Nearest(const TArray<FString>& Options, float Value)
 	{
 		int32 Best = 0;
@@ -129,7 +135,10 @@ int32 UPBFrontEndWidget::Choice(FName Id, int32 Fallback) const
 {
 	if (const auto* Combo = Choices.Find(Id))
 		if (Combo->Get() && (*Combo)->GetSelectedIndex() != INDEX_NONE)
-			return (*Combo)->GetSelectedIndex();
+			{
+			const int32 Index=(*Combo)->GetSelectedIndex();
+			if (Index>=0 && Index<(*Combo)->GetOptionCount()) return Index;
+		}
 	return Fallback;
 }
 
@@ -252,14 +261,15 @@ void UPBFrontEndWidget::ApplyGraphics()
 	S->SetAntiAliasingQuality(Choice(FName(TEXT("aa"))));
 	S->SetGlobalIlluminationQuality(Choice(FName(TEXT("gi"))));
 	S->SetReflectionQuality(Choice(FName(TEXT("reflections"))));
-	S->Upscaler = static_cast<EPBUpscaler>(Choice(FName(TEXT("upscale")),2));
-	S->SetResolutionScaleValueEx(FCString::Atof(*Percent[Choice(FName(TEXT("scale")),7)]));
+	S->Upscaler = static_cast<EPBUpscaler>(FMath::Clamp(Choice(FName(TEXT("upscale")),2),0,UPBGameUserSettings::HasFSRPlugin()?3:2));
+	S->SetResolutionScaleValueEx(FCString::Atof(*SafeOption(Percent,Choice(FName(TEXT("scale")),7),7)));
 	S->FSRQuality = Choice(FName(TEXT("fsr")),1);
 	S->SetDynamicResolutionEnabled(Choice(FName(TEXT("dynamic"))) == 1);
 	const int32 Targets[] = {30,45,60,90,120};
-	S->DynamicTargetFPS = Targets[Choice(FName(TEXT("target")))];
-	S->DynamicMinPercent = FCString::Atof(*Percent[Choice(FName(TEXT("min")))]);
-	S->DynamicMaxPercent = FCString::Atof(*Percent[Choice(FName(TEXT("max")),7)]);
+	const int32 TargetIndex=FMath::Clamp(Choice(FName(TEXT("target")),2),0,static_cast<int32>(UE_ARRAY_COUNT(Targets))-1);
+	S->DynamicTargetFPS = Targets[TargetIndex];
+	S->DynamicMinPercent = FCString::Atof(*SafeOption(Percent,Choice(FName(TEXT("min")))));
+	S->DynamicMaxPercent = FCString::Atof(*SafeOption(Percent,Choice(FName(TEXT("max")),7),7));
 	S->bPBMotionBlur = Choice(FName(TEXT("blur"))) == 1;
 	S->ApplyNonResolutionSettings();
 	S->SaveSettings();
@@ -272,7 +282,7 @@ void UPBFrontEndWidget::ApplyDisplay()
 	auto* S = UPBGameUserSettings::Get();
 	if (!S || bVideoPending) return;
 	S->SetVSyncEnabled(Choice(FName(TEXT("vsync"))) == 1);
-	S->SetFrameRateLimit(FCString::Atof(*FPS[Choice(FName(TEXT("fps")))]));
+	S->SetFrameRateLimit(FCString::Atof(*SafeOption(FPS,Choice(FName(TEXT("fps"))))));
 	S->ApplyNonResolutionSettings();
 	if (GetWorld()->WorldType == EWorldType::PIE || !Resolutions.IsValidIndex(Choice(FName(TEXT("resolution")))))
 	{
@@ -282,7 +292,7 @@ void UPBFrontEndWidget::ApplyDisplay()
 	}
 	OldResolution = S->GetScreenResolution();
 	OldWindowMode = S->GetFullscreenMode();
-	const auto NewMode = static_cast<EWindowMode::Type>(Choice(FName(TEXT("window"))));
+	const auto NewMode = static_cast<EWindowMode::Type>(FMath::Clamp(Choice(FName(TEXT("window")),2),0,2));
 	const FIntPoint NewResolution = NewMode == EWindowMode::WindowedFullscreen ? S->GetDesktopResolution() : Resolutions[Choice(FName(TEXT("resolution")))];
 	if (NewResolution == OldResolution && NewMode == OldWindowMode.GetValue())
 	{
@@ -378,7 +388,7 @@ FReply UPBFrontEndWidget::NativeOnKeyDown(const FGeometry& Geometry, const FKeyE
 {
 	if (Event.GetKey() == EKeys::Escape || Event.GetKey() == EKeys::F10)
 	{
-		HandleMenuBack();
+		if (!Event.IsRepeat()) HandleMenuBack();
 		return FReply::Handled();
 	}
 	return Super::NativeOnKeyDown(Geometry, Event);

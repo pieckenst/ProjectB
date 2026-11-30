@@ -42,7 +42,7 @@ public:
 	bool IsMenuOpen() const { return FrontEnd != nullptr; }
 
 	// Called by the scoped Slate preprocessor on the game thread.
-	bool HandleMenuKey(const FKey& Key, int32 UserIndex);
+	bool HandleMenuKey(const FKey& Key, int32 UserIndex, bool bRepeat);
 
 private:
 	UPROPERTY(Config)

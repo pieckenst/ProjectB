@@ -8,7 +8,7 @@ Close Unreal Editor before building. Run on a PC with the same UE5.8 source buil
 
     powershell -ExecutionPolicy Bypass -File .\Scripts\Generate-LabAssets.ps1 -EngineRoot E:\unrealengine58\UE_5.8
 
-For an already compiled editor use -SkipBuild. UnrealEditor-Cmd runs a native editor-only commandlet with NullRHI, so there is no viewport rendering. The Unreal installation is still required: .uasset packages are serialized by the engine, not invented as text files. If NullRHI is incompatible with the installed engine's shader/material compile, remove that flag and run the command again; the windowed editor is not required. The generator is additive, refuses to overwrite on-disk assets, reports errors through its exit code and checks the presence of all 26 expected packages. Presence is not a runtime test. Generated packages are deliberately not committed here: this environment cannot run UE.
+For an already compiled editor use -SkipBuild. UnrealEditor-Cmd runs a native editor-only commandlet with NullRHI, so there is no viewport rendering. The Unreal installation is still required: .uasset packages are serialized by the engine, not invented as text files. If NullRHI is incompatible with the installed engine's shader/material compile, remove that flag and run the command again; the windowed editor is not required. The generator is additive, refuses to overwrite on-disk assets, reports errors through its exit code and checks the presence of all 26 expected packages. Existing assets are checked for compatible types and generated Blueprint classes, and agent animation/tree dependencies are checked before reporting success. Invalid or conflicting packages are reported without overwriting them. A successful save is required before generating dependent assets. Presence is not a runtime test. Generated packages are deliberately not committed here: this environment cannot run UE.
 
 All paths below are under /Game/ProjectB/Labs/Generated. No existing content is edited.
 
@@ -38,7 +38,7 @@ The generated chest Timeline has a fixed one-second duration; the native chest u
 
 Lab 2 timings: FourWaves starts after 5 s, four peaks of 10000 over 10 s; RandomLoop 1000→10000→1000 over 6 s, changes color on each cycle; RedBlue 0→20000 over 3 s, blue during decay to zero by 6 s, repeats. Overlap randomizes color, but RedBlue mode owns color during its timeline.
 
-The source is designed for UE5.8 but has not been built or run in the current environment. Validate generator exit code, generated BP compiler status, state graph links, BT WaitTime, and AI NavMesh behavior on the actual engine. If a generator stage fails, fix the code and remove only its newly generated failing package (if any); rerun without overwriting hand-edited assets. Do not delete the original lab content.
+The source is designed for UE5.8 but has not been built or run in the current environment. Validate generator exit code, generated BP compiler status, state graph links, BT WaitTime, and AI NavMesh behavior on the actual engine. If a generator stage fails, fix the code and review any reported package conflicts and back up hand-edited content before removing or moving only the failing generated package(s); rerun without overwriting hand-edited assets. A previously generated agent with missing/wrong animation or tree is reported as a conflict, not silently repaired. Do not delete the original lab content.
 
 ## Manual acceptance
 

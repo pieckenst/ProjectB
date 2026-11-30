@@ -74,6 +74,8 @@ void UPBGameUserSettings::ApplyNonResolutionSettings()
 	// Disable the external upscaler before changing methods.
 	Set(TEXT("r.FidelityFX.FSR.Enabled"), 0);
 	Set(TEXT("r.FidelityFX.FI.Enabled"), 0);
+	// UE: 0=disabled, 1=follow GameUserSettings, 2=force enabled.
+	// Keep mode 1 so the saved flag (including Native/FSR conflict guards) is authoritative.
 	Set(TEXT("r.DynamicRes.OperationMode"), 1);
 	SetFloat(TEXT("r.DynamicRes.MinScreenPercentage"), DynamicMinPercent);
 	SetFloat(TEXT("r.DynamicRes.MaxScreenPercentage"), DynamicMaxPercent);

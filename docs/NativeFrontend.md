@@ -20,7 +20,7 @@ Preferences are saved in the normal machine-local GameUserSettings.ini, not the 
 
 Laptop uses Low, 55% TAAU, 30 FPS. Balanced uses Medium, 67% TSR, 60 FPS. Desktop uses High, 80% TSR, 60 FPS. Ultra uses Epic, 100% TSR, 60 FPS. Presets apply immediately. Individual options are staged until Apply. Borderless uses the desktop resolution. Display mode changes revert after 15 real-time seconds unless confirmed; in PIE output resolution/mode is intentionally unchanged.
 
-Dynamic resolution uses UE GameUserSettings and r.DynamicRes.* with a target frame time and min/max resolution. Actual availability depends on the RHI/platform; fixed scaling remains available. Native is 100% with TAA; FSR owns its own quality scale, so dynamic resolution is disabled with either Native or FSR. No automatic changes to shadow/texture quality during gameplay.
+Dynamic resolution uses operation mode 1 (follow GameUserSettings), not mode 2 (force enabled), and r.DynamicRes.* with a target frame time and min/max resolution. Actual availability depends on the RHI/platform; fixed scaling remains available. Native is 100% with TAA; FSR owns its own quality scale, so dynamic resolution is disabled with either Native or FSR. No automatic changes to shadow/texture quality during gameplay.
 
 ## Optional AMD FSR
 

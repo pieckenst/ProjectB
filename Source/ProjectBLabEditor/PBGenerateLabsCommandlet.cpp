@@ -80,6 +80,16 @@ namespace
 		if (!Obj) { ++Failures; UE_LOG(LogPBLabGen, Error,TEXT("Existing asset failed to load: %s"),*Path); }
 		return Obj;
 	}
+	template<typename T> T* ExistingTyped(const TCHAR* Name)
+	{
+		UObject* Obj=Existing(Name);
+		if (!Obj) return nullptr;
+		if (T* Typed=Cast<T>(Obj)) return Typed;
+		++Failures;
+		UE_LOG(LogPBLabGen,Error,TEXT("Asset type conflict at %s: expected %s, found %s; not overwriting"),
+			*PackagePath(Name),*T::StaticClass()->GetName(),*Obj->GetClass()->GetName());
+		return nullptr;
+	}
 	bool CanCreate(const TCHAR* Name)
 	{
 		return !FPackageName::DoesPackageExist(PackagePath(Name));
@@ -112,11 +122,24 @@ namespace
 	}
 	template<typename T> T* NewAsset(const TCHAR* Name)
 	{
-		if (auto* A = Existing(Name)) return Cast<T>(A);
+		if (auto* A = ExistingTyped<T>(Name)) return A;
 		if (!CanCreate(Name)) return nullptr;
 		T* A = NewObject<T>(CreatePackage(*PackagePath(Name)),FName(Name),RF_Public|RF_Standalone|RF_Transactional);
 		FAssetRegistryModule::AssetCreated(A);
 		return A;
+	}
+	UBlueprint* ExistingBP(const TCHAR* Name,UClass* Parent,EBlueprintType Type=BPTYPE_Normal)
+	{
+		auto* BP=ExistingTyped<UBlueprint>(Name);
+		if (!BP) return nullptr;
+		if (BP->BlueprintType!=Type || !BP->GeneratedClass || BP->Status==BS_Error
+			|| (Parent && !BP->GeneratedClass->IsChildOf(Parent)))
+		{
+			++Failures;
+			UE_LOG(LogPBLabGen,Error,TEXT("Existing Blueprint is incompatible or invalid: %s; not overwriting"),*PackagePath(Name));
+			return nullptr;
+		}
+		return BP;
 	}
 	UBlueprint* NewBP(const TCHAR* Name,UClass* Parent,EBlueprintType Type=BPTYPE_Normal)
 	{
@@ -194,7 +217,7 @@ namespace
 	}
 	UBlueprint* MakePulsar(const TCHAR* Name,int32 Mode,bool bLiteralTimeline)
 	{
-		if (auto* ExistingBP=Cast<UBlueprint>(Existing(Name))) return ExistingBP;
+		if (auto* BP=ExistingBP(Name,APBLabPulsar::StaticClass())) return BP;
 		if (!CanCreate(Name)) return nullptr;
 		auto* BP=NewBP(Name,APBLabPulsar::StaticClass());
 		if (!BP || BP->UbergraphPages.IsEmpty()) { ++Failures; return nullptr; }
@@ -238,23 +261,21 @@ namespace
 		auto* CDO=Cast<APBLabPulsar>(BP->GeneratedClass->GetDefaultObject());
 		CDO->bAutoStart=false; // generated BeginPlay owns startup
 		CDO->Mode=static_cast<EPBLabPulsarMode>(Mode);
-		Save(BP);
-		return BP;
+		return Save(BP) ? BP : nullptr;
 	}
 	UBlueprint* MakeChild(const TCHAR* Name,UClass* Parent,TFunctionRef<void(UObject*)> Defaults)
 	{
-		if (auto* BP=Cast<UBlueprint>(Existing(Name))) return BP;
+		if (auto* BP=ExistingBP(Name,Parent)) return BP;
 		if (!CanCreate(Name)||!Parent) return nullptr;
 		auto* BP=NewBP(Name,Parent);
 		if (!BP || !Compile(BP)) return nullptr;
 		Defaults(BP->GeneratedClass->GetDefaultObject());
-		Save(BP);
-		return BP;
+		return Save(BP) ? BP : nullptr;
 	}
 	UBlueprint* MakeTickExample()
 	{
 		const TCHAR* Name=TEXT("BP_LabTickExample");
-		if (auto* BP=Cast<UBlueprint>(Existing(Name))) return BP;
+		if (auto* BP=ExistingBP(Name,APBLabPulsar::StaticClass())) return BP;
 		if (!CanCreate(Name)) return nullptr;
 		auto* BP=NewBP(Name,APBLabPulsar::StaticClass());
 		if (!BP||BP->UbergraphPages.IsEmpty()) {++Failures;return nullptr;}
@@ -269,26 +290,24 @@ namespace
 		Connect(G,Then(Tick),Exec(Print));
 		if (Before!=Failures||!Compile(BP)) return nullptr;
 		CastChecked<APBLabPulsar>(BP->GeneratedClass->GetDefaultObject())->bAutoStart=false;
-		Save(BP);
-		return BP;
+		return Save(BP) ? BP : nullptr;
 	}
 	UBlueprint* MakeInterface()
 	{
 		const TCHAR* Name=TEXT("BPI_LabActivateObject");
-		if (auto* BP=Cast<UBlueprint>(Existing(Name))) return BP;
+		if (auto* BP=ExistingBP(Name,UInterface::StaticClass(),BPTYPE_Interface)) return BP;
 		if (!CanCreate(Name)) return nullptr;
 		auto* BP=NewBP(Name,UInterface::StaticClass(),BPTYPE_Interface);
 		if (!BP) return nullptr;
 		auto* G=FBlueprintEditorUtils::CreateNewGraph(BP,TEXT("ActivateLabObject"),UEdGraph::StaticClass(),UEdGraphSchema_K2::StaticClass());
 		FBlueprintEditorUtils::AddFunctionGraph<UClass>(BP,G,true,nullptr);
 		if (!Compile(BP)) return nullptr;
-		Save(BP);
-		return BP;
+		return Save(BP) ? BP : nullptr;
 	}
 	UBlueprint* MakeChestTimeline(UBlueprint* Interface)
 	{
 		const TCHAR* Name=TEXT("BP_LabChestTimeline");
-		if (auto* BP=Cast<UBlueprint>(Existing(Name))) return BP;
+		if (auto* BP=ExistingBP(Name,APBLabChest::StaticClass())) return BP;
 		if (!CanCreate(Name)||!Interface||!Interface->GeneratedClass) return nullptr;
 		auto* BP=NewBP(Name,APBLabChest::StaticClass());
 		if (!BP||BP->UbergraphPages.IsEmpty()) {++Failures;return nullptr;}
@@ -322,12 +341,11 @@ namespace
 		auto* Finish=Call(G,APBLabChest::StaticClass(),TEXT("CompleteLidAnimation"),950,240);
 		Connect(G,Timeline->GetFinishedPin(),Exec(Finish));
 		if (Before!=Failures||!Compile(BP)) return nullptr;
-		Save(BP);
-		return BP;
+		return Save(BP) ? BP : nullptr;
 	}
 	UTexture2D* MakeTexture(const TCHAR* Name,int32 Kind)
 	{
-		if (auto* T=Cast<UTexture2D>(Existing(Name))) return T;
+		if (auto* T=ExistingTyped<UTexture2D>(Name)) return T;
 		if (!CanCreate(Name)) return nullptr;
 		auto* T=NewAsset<UTexture2D>(Name);
 		if (!T) return nullptr;
@@ -354,13 +372,12 @@ namespace
 		T->SRGB=Kind==0;
 		T->CompressionSettings=Kind==1?TC_Normalmap:Kind==2?TC_Grayscale:TC_Default;
 		T->PostEditChange();
-		Save(T);
-		return T;
+		return Save(T) ? T : nullptr;
 	}
 	UMaterial* MakePBR()
 	{
 		const TCHAR* Name=TEXT("M_LabPBR");
-		if (auto* M=Cast<UMaterial>(Existing(Name))) return M;
+		if (auto* M=ExistingTyped<UMaterial>(Name)) return M;
 		if (!CanCreate(Name)) return nullptr;
 		auto* Albedo=MakeTexture(TEXT("T_LabAlbedo"),0);
 		auto* Normal=MakeTexture(TEXT("T_LabNormal"),1);
@@ -388,12 +405,11 @@ namespace
 		if (!UMaterialEditingLibrary::ConnectMaterialProperty(Metal,TEXT(""),MP_Metallic)) ++Failures;
 		if (Before!=Failures) return nullptr;
 		UMaterialEditingLibrary::RecompileMaterial(M);
-		Save(M);
-		return M;
+		return Save(M) ? M : nullptr;
 	}
 	UMaterialInstanceConstant* MakeMaterials()
 	{
-		UMaterial* M=Cast<UMaterial>(Existing(TEXT("M_LabMaster")));
+		UMaterial* M=ExistingTyped<UMaterial>(TEXT("M_LabMaster"));
 		if (!M && CanCreate(TEXT("M_LabMaster")))
 		{
 			M=NewAsset<UMaterial>(TEXT("M_LabMaster"));
@@ -410,10 +426,10 @@ namespace
 				|| !UMaterialEditingLibrary::ConnectMaterialProperty(Rough,TEXT(""),MP_Roughness))
 				{ ++Failures; return nullptr; }
 			UMaterialEditingLibrary::RecompileMaterial(M);
-			Save(M);
+			if (!Save(M)) return nullptr;
 		}
 		if (!M) return nullptr;
-		auto* MI=Cast<UMaterialInstanceConstant>(Existing(TEXT("MI_LabCone")));
+		auto* MI=ExistingTyped<UMaterialInstanceConstant>(TEXT("MI_LabCone"));
 		if (!MI && CanCreate(TEXT("MI_LabCone")))
 		{
 			MI=NewAsset<UMaterialInstanceConstant>(TEXT("MI_LabCone"));
@@ -423,7 +439,7 @@ namespace
 			UMaterialEditingLibrary::SetMaterialInstanceScalarParameterValue(MI,TEXT("Roughness"),0.35f);
 			UMaterialEditingLibrary::SetMaterialInstanceScalarParameterValue(MI,TEXT("Metallic"),0.2f);
 			UMaterialEditingLibrary::UpdateMaterialInstance(MI);
-			Save(MI);
+			if (!Save(MI)) return nullptr;
 		}
 		return MI;
 	}
@@ -442,7 +458,14 @@ namespace
 	UAnimBlueprint* MakeAnimation()
 	{
 		const TCHAR* Name=TEXT("ABP_LabLocomotion");
-		if (auto* ABP=Cast<UAnimBlueprint>(Existing(Name))) return ABP;
+		if (auto* ABP=ExistingTyped<UAnimBlueprint>(Name))
+		{
+			if (ABP->GeneratedClass && ABP->Status!=BS_Error &&
+				ABP->GeneratedClass->IsChildOf(UPBLabAnimInstance::StaticClass())) return ABP;
+			++Failures;
+			UE_LOG(LogPBLabGen,Error,TEXT("Invalid existing animation Blueprint: %s"),*PackagePath(Name));
+			return nullptr;
+		}
 		if (!CanCreate(Name)) return nullptr;
 		const FString Base=TEXT("/Game/jRPGTemplate/Demo/Mannequin/");
 		auto* Skeleton=LoadObject<USkeleton>(nullptr,*(Base+TEXT("Character/Mesh/UE4_Mannequin_Skeleton.UE4_Mannequin_Skeleton")));
@@ -498,13 +521,12 @@ namespace
 		Transition(IdleState,RunState,TEXT("bRunning"));
 		Transition(RunState,IdleState,TEXT("bIdle"));
 		if (Before!=Failures || !Compile(BP)) return nullptr;
-		Save(BP);
-		return BP;
+		return Save(BP) ? BP : nullptr;
 	}
 	UBlackboardData* MakeBlackboard()
 	{
 		const TCHAR* Name=TEXT("BB_LabAI");
-		if (auto* BB=Cast<UBlackboardData>(Existing(Name))) return BB;
+		if (auto* BB=ExistingTyped<UBlackboardData>(Name)) return BB;
 		if (!CanCreate(Name)) return nullptr;
 		auto* BB=NewAsset<UBlackboardData>(Name);
 		if (!BB) return nullptr;
@@ -519,12 +541,11 @@ namespace
 		Patrol.KeyType=NewObject<UBlackboardKeyType_Vector>(BB);
 		BB->Keys.Add(Patrol);
 		BB->PostEditChange();
-		Save(BB);
-		return BB;
+		return Save(BB) ? BB : nullptr;
 	}
 	UBehaviorTree* MakeTree(const TCHAR* Name,UBlackboardData* BB,bool bPatrol)
 	{
-		if (auto* BT=Cast<UBehaviorTree>(Existing(Name))) return BT;
+		if (auto* BT=ExistingTyped<UBehaviorTree>(Name)) return BT;
 		if (!CanCreate(Name)||!BB) return nullptr;
 		auto* BT=NewAsset<UBehaviorTree>(Name);
 		if (!BT) return nullptr;
@@ -566,8 +587,7 @@ namespace
 		Graph->UpdateAsset(0);
 		if (!BT->RootNode || BT->RootNode->Children.Num()!=(bPatrol?3:2))
 		{ ++Failures; return nullptr; }
-		Save(BT);
-		return BT;
+		return Save(BT) ? BT : nullptr;
 	}
 }
 
@@ -599,14 +619,26 @@ int32 UPBGenerateLabsCommandlet::Main(const FString&)
 		auto* A=CastChecked<APBLabAgent>(O);
 		A->BehaviorTree=Tree;
 		A->bChasePlayer=bChase;
-		if (Anim && Anim->GeneratedClass) A->GetMesh()->SetAnimInstanceClass(Anim->GeneratedClass);
+		A->GetMesh()->SetAnimInstanceClass(Anim->GeneratedClass);
 	};
-	if (Anim)
+	if (Anim && Anim->GeneratedClass)
 	{
-		MakeChild(TEXT("BP_LabAgentDirectPatrol"),APBLabAgent::StaticClass(),[&](UObject* O){AgentDefaults(O,nullptr,false);});
-		MakeChild(TEXT("BP_LabAgentDirectChase"),APBLabAgent::StaticClass(),[&](UObject* O){AgentDefaults(O,nullptr,true);});
-		if (Patrol) MakeChild(TEXT("BP_LabAgentBTPatrol"),APBLabAgent::StaticClass(),[&](UObject* O){AgentDefaults(O,Patrol,false);});
-		if (Chase) MakeChild(TEXT("BP_LabAgentBTChase"),APBLabAgent::StaticClass(),[&](UObject* O){AgentDefaults(O,Chase,true);});
+		auto MakeAgent=[&](const TCHAR* Name,UBehaviorTree* Tree,bool bChase)
+		{
+			auto* BP=MakeChild(Name,APBLabAgent::StaticClass(),[&](UObject* O){AgentDefaults(O,Tree,bChase);});
+			if (!BP) return;
+			const auto* A=Cast<APBLabAgent>(BP->GeneratedClass->GetDefaultObject());
+			if (!A || !A->GetMesh() || A->GetMesh()->GetAnimClass()!=Anim->GeneratedClass ||
+				A->BehaviorTree.Get()!=Tree || A->bChasePlayer!=bChase)
+			{
+				++Failures;
+				UE_LOG(LogPBLabGen,Error,TEXT("Agent dependencies differ from generated configuration: %s; asset preserved"),*PackagePath(Name));
+			}
+		};
+		MakeAgent(TEXT("BP_LabAgentDirectPatrol"),nullptr,false);
+		MakeAgent(TEXT("BP_LabAgentDirectChase"),nullptr,true);
+		if (Patrol) MakeAgent(TEXT("BP_LabAgentBTPatrol"),Patrol,false);
+		if (Chase) MakeAgent(TEXT("BP_LabAgentBTChase"),Chase,true);
 	}
 	// Detect omitted dependency outputs and packages that were skipped or failed.
 	const TCHAR* Expected[]={

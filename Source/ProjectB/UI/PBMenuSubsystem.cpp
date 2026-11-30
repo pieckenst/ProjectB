@@ -27,7 +27,7 @@ namespace
 		virtual bool HandleKeyDownEvent(FSlateApplication&, const FKeyEvent& Event) override
 		{
 			if (auto* M = Menu.Get())
-				return !Event.IsRepeat() && M->HandleMenuKey(Event.GetKey(), Event.GetUserIndex());
+				return M->HandleMenuKey(Event.GetKey(), Event.GetUserIndex(), Event.IsRepeat());
 			return false;
 		}
 	private:
@@ -246,7 +246,7 @@ void UPBMenuSubsystem::OnWorldCleanup(UWorld* World, bool, bool)
 	if (FrontEnd && MenuWorld.Get() == World) CloseInternal(false);
 }
 
-bool UPBMenuSubsystem::HandleMenuKey(const FKey& Key, int32 UserIndex)
+bool UPBMenuSubsystem::HandleMenuKey(const FKey& Key, int32 UserIndex, bool bRepeat)
 {
 	if (UserIndex != 0 || !IsPrimaryPlayer() || (Key != EKeys::F10 && Key != EKeys::Escape))
 		return false;
@@ -282,6 +282,9 @@ bool UPBMenuSubsystem::HandleMenuKey(const FKey& Key, int32 UserIndex)
 	const auto GameWindow = Viewport->GetWindow();
 	const bool bInGameWindow = !bPIE && GameWindow && Slate.FindWidgetWindow(Focus.ToSharedRef()) == GameWindow;
 	if (!bInViewport && !bInGameLayer && !bInMenu && !bInGameWindow) return false;
+
+	// Do not reopen, close, or revert a menu on auto-repeat. Swallow repeats in our modal UI.
+	if (bRepeat) return FrontEnd != nullptr;
 
 	if (FrontEnd)
 	{
