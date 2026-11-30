@@ -73,6 +73,8 @@ public:
 	void SetLabIntensity(float Intensity);
 	UFUNCTION(BlueprintCallable, Category="Labs")
 	void SetLabColor(FLinearColor NewColor);
+	UFUNCTION(BlueprintCallable, Category="Labs")
+	void EnableLabTick(bool bEnabled);
 	virtual void ActivateObject_Implementation(AActor* InstigatorActor) override;
 protected:
 	virtual void BeginPlay() override;
@@ -122,6 +124,13 @@ public:
 	virtual void Open(AActor* InstigatorActor);
 	UFUNCTION(BlueprintCallable, Category="Labs")
 	virtual void Close();
+	UFUNCTION(BlueprintNativeEvent, Category="Labs|Interaction")
+	void AnimateLid(bool bOpen);
+	virtual void AnimateLid_Implementation(bool bOpen);
+	UFUNCTION(BlueprintCallable, Category="Labs|Interaction")
+	void SetLidAlpha(float Value);
+	UFUNCTION(BlueprintCallable, Category="Labs|Interaction")
+	void CompleteLidAnimation();
 	virtual void ActivateObject_Implementation(AActor* InstigatorActor) override;
 protected:
 	virtual void BeginPlay() override;

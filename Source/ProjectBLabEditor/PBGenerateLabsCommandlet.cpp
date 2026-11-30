@@ -4,11 +4,14 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
 #include "Factories/AnimBlueprintFactory.h"
-#include "Factories/MaterialFactoryNew.h"
-#include "Factories/MaterialInstanceConstantFactoryNew.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Engine/Blueprint.h"
+#include "Engine/BlueprintGeneratedClass.h"
+#include "Engine/StaticMesh.h"
+#include "Components/StaticMeshComponent.h"
+#include "UObject/TopLevelAssetPath.h"
+#include "K2Node_IfThenElse.h"
 #include "Engine/TimelineTemplate.h"
 #include "Curves/CurveFloat.h"
 #include "EdGraph/EdGraph.h"
@@ -45,6 +48,7 @@
 #include "BehaviorTree/Composites/BTComposite_Sequence.h"
 #include "BehaviorTree/Tasks/BTTask_MoveTo.h"
 #include "BehaviorTree/Tasks/BTTask_Wait.h"
+#include "BehaviorTree/ValueOrBBKey.h"
 #include "BehaviorTreeGraph.h"
 #include "BehaviorTreeGraphNode_Root.h"
 #include "BehaviorTreeGraphNode_Composite.h"
@@ -186,7 +190,7 @@ namespace
 		if (auto* ExistingBP=Cast<UBlueprint>(Existing(Name))) return ExistingBP;
 		if (!CanCreate(Name)) return nullptr;
 		auto* BP=NewBP(Name,APBLabPulsar::StaticClass());
-		if (!BP || BP->UbergraphPages.IsEmpty()) return nullptr;
+		if (!BP || BP->UbergraphPages.IsEmpty()) { ++Failures; return nullptr; }
 		UEdGraph* G=BP->UbergraphPages[0];
 		const int32 Before=Failures;
 		auto* Begin=Event(G,AActor::StaticClass(),TEXT("ReceiveBeginPlay"),0,0);
@@ -207,12 +211,12 @@ namespace
 			C.SetKeyInterpMode(A,RCIM_Cubic); C.SetKeyTangentMode(A,RCTM_Auto);
 			C.SetKeyInterpMode(B,RCIM_Cubic); C.SetKeyTangentMode(B,RCTM_Auto);
 			Template->FloatTracks.Add(Track);
-			auto* T=Node<UK2Node_Timeline>(G,600,0,[](auto* N){ N->TimelineName=TEXT("LightTimeline"); });
+			auto* T=Node<UK2Node_Timeline>(G,600,0,[Template](auto* N){ N->TimelineName=TEXT("LightTimeline"); N->TimelineGuid=Template->TimelineGuid; });
 			auto* Intensity=Call(G,APBLabPulsar::StaticClass(),TEXT("SetLabIntensity"),950,0);
-			Connect(G,Then(Print),T->FindPin(TEXT("PlayFromStart")));
-			Connect(G,Then(Custom),T->FindPin(TEXT("PlayFromStart")));
-			Connect(G,T->FindPin(TEXT("Update")),Exec(Intensity));
-			Connect(G,T->FindPin(TEXT("Intensity")),Intensity?Intensity->FindPin(TEXT("Intensity")):nullptr);
+			Connect(G,Then(Print),T->GetPlayFromStartPin());
+			Connect(G,Then(Custom),T->GetPlayFromStartPin());
+			Connect(G,T->GetUpdatePin(),Exec(Intensity));
+			Connect(G,T->GetTrackPin(TEXT("Intensity")),Intensity?Intensity->FindPin(TEXT("Intensity")):nullptr);
 		}
 		else
 		{
@@ -239,6 +243,146 @@ namespace
 		Defaults(BP->GeneratedClass->GetDefaultObject());
 		Save(BP);
 		return BP;
+	}
+	UBlueprint* MakeTickExample()
+	{
+		const TCHAR* Name=TEXT("BP_LabTickExample");
+		if (auto* BP=Cast<UBlueprint>(Existing(Name))) return BP;
+		if (!CanCreate(Name)) return nullptr;
+		auto* BP=NewBP(Name,APBLabPulsar::StaticClass());
+		if (!BP||BP->UbergraphPages.IsEmpty()) {++Failures;return nullptr;}
+		auto* G=BP->UbergraphPages[0].Get();
+		const int32 Before=Failures;
+		auto* Begin=Event(G,AActor::StaticClass(),TEXT("ReceiveBeginPlay"),0,0);
+		auto* Enable=Call(G,APBLabPulsar::StaticClass(),TEXT("EnableLabTick"),300,0);
+		if (Enable) if (auto* P=Enable->FindPin(TEXT("bEnabled"))) P->DefaultValue=TEXT("true");
+		Connect(G,Then(Begin),Exec(Enable));
+		auto* Tick=Event(G,AActor::StaticClass(),TEXT("ReceiveTick"),0,300);
+		auto* Print=Call(G,APBLabPulsar::StaticClass(),TEXT("PrintLabMessage"),300,300);
+		Connect(G,Then(Tick),Exec(Print));
+		if (Before!=Failures||!Compile(BP)) return nullptr;
+		CastChecked<APBLabPulsar>(BP->GeneratedClass->GetDefaultObject())->bAutoStart=false;
+		Save(BP);
+		return BP;
+	}
+	UBlueprint* MakeInterface()
+	{
+		const TCHAR* Name=TEXT("BPI_LabActivateObject");
+		if (auto* BP=Cast<UBlueprint>(Existing(Name))) return BP;
+		if (!CanCreate(Name)) return nullptr;
+		auto* BP=NewBP(Name,UInterface::StaticClass(),BPTYPE_Interface);
+		if (!BP) return nullptr;
+		auto* G=FBlueprintEditorUtils::CreateNewGraph(BP,TEXT("ActivateLabObject"),UEdGraph::StaticClass(),UEdGraphSchema_K2::StaticClass());
+		FBlueprintEditorUtils::AddFunctionGraph<UClass>(BP,G,true,nullptr);
+		if (!Compile(BP)) return nullptr;
+		Save(BP);
+		return BP;
+	}
+	UBlueprint* MakeChestTimeline(UBlueprint* Interface)
+	{
+		const TCHAR* Name=TEXT("BP_LabChestTimeline");
+		if (auto* BP=Cast<UBlueprint>(Existing(Name))) return BP;
+		if (!CanCreate(Name)||!Interface||!Interface->GeneratedClass) return nullptr;
+		auto* BP=NewBP(Name,APBLabChest::StaticClass());
+		if (!BP||BP->UbergraphPages.IsEmpty()) {++Failures;return nullptr;}
+		const int32 Before=Failures;
+		if (!FBlueprintEditorUtils::ImplementNewInterface(BP,Interface->GeneratedClass->GetClassPathName()))
+		{++Failures;return nullptr;}
+		auto* G=BP->UbergraphPages[0].Get();
+		auto* Activate=Event(G,Interface->GeneratedClass,TEXT("ActivateLabObject"),0,350);
+		auto* Open=Call(G,APBLabChest::StaticClass(),TEXT("Open"),300,350);
+		Connect(G,Then(Activate),Exec(Open));
+		auto* Animate=Event(G,APBLabChest::StaticClass(),TEXT("AnimateLid"),0,0);
+		auto* Branch=Node<UK2Node_IfThenElse>(G,300,0);
+		Connect(G,Then(Animate),Exec(Branch));
+		Connect(G,Animate->FindPin(TEXT("bOpen")),Branch->FindPin(TEXT("Condition")));
+		auto* Template=FBlueprintEditorUtils::AddNewTimeline(BP,TEXT("LidTimeline"));
+		if (!Template) {++Failures;return nullptr;}
+		Template->TimelineLength=1.f;
+		Template->LengthMode=TL_TimelineLength;
+		FTTFloatTrack Track;
+		Track.SetTrackName(TEXT("Alpha"),Template);
+		Track.CurveFloat=NewObject<UCurveFloat>(Template,TEXT("LidCurve"),RF_Transactional);
+		Track.CurveFloat->FloatCurve.AddKey(0,0);
+		Track.CurveFloat->FloatCurve.AddKey(1,1);
+		Template->FloatTracks.Add(Track);
+		auto* Timeline=Node<UK2Node_Timeline>(G,600,0,[Template](auto* N){N->TimelineName=TEXT("LidTimeline");N->TimelineGuid=Template->TimelineGuid;});
+		Connect(G,Branch->FindPin(UEdGraphSchema_K2::PN_Then),Timeline->GetPlayPin());
+		Connect(G,Branch->FindPin(UEdGraphSchema_K2::PN_Else),Timeline->GetReversePin());
+		auto* Set=Call(G,APBLabChest::StaticClass(),TEXT("SetLidAlpha"),950,0);
+		Connect(G,Timeline->GetUpdatePin(),Exec(Set));
+		Connect(G,Timeline->GetTrackPin(TEXT("Alpha")),Set?Set->FindPin(TEXT("Value")):nullptr);
+		auto* Finish=Call(G,APBLabChest::StaticClass(),TEXT("CompleteLidAnimation"),950,240);
+		Connect(G,Timeline->GetFinishedPin(),Exec(Finish));
+		if (Before!=Failures||!Compile(BP)) return nullptr;
+		Save(BP);
+		return BP;
+	}
+	UTexture2D* MakeTexture(const TCHAR* Name,int32 Kind)
+	{
+		if (auto* T=Cast<UTexture2D>(Existing(Name))) return T;
+		if (!CanCreate(Name)) return nullptr;
+		auto* T=NewAsset<UTexture2D>(Name);
+		if (!T) return nullptr;
+		constexpr int32 Size=64;
+		TArray<FColor> Pixels;
+		Pixels.SetNumUninitialized(Size*Size);
+		for (int32 Y=0;Y<Size;++Y) for(int32 X=0;X<Size;++X)
+		{
+			const float U=X*2.f*PI/16.f, V=Y*2.f*PI/16.f;
+			const float Height=0.5f+0.2f*FMath::Sin(U)*FMath::Cos(V);
+			if (Kind==1)
+			{
+				const FVector N=FVector(-0.2f*FMath::Cos(U)*FMath::Cos(V),0.2f*FMath::Sin(U)*FMath::Sin(V),1).GetSafeNormal();
+				Pixels[Y*Size+X]=FColor(FMath::RoundToInt((N.X*0.5+0.5)*255),FMath::RoundToInt((N.Y*0.5+0.5)*255),FMath::RoundToInt((N.Z*0.5+0.5)*255),255);
+			}
+			else if (Kind==2)
+			{
+				const uint8 H=FMath::RoundToInt(Height*255.f);
+				Pixels[Y*Size+X]=FColor(H,H,H,255);
+			}
+			else Pixels[Y*Size+X]=FColor(100+FMath::RoundToInt(Height*100),60+FMath::RoundToInt(Height*70),35+FMath::RoundToInt(Height*50),255);
+		}
+		T->Source.Init(Size,Size,1,1,TSF_BGRA8,reinterpret_cast<const uint8*>(Pixels.GetData()));
+		T->SRGB=Kind==0;
+		T->CompressionSettings=Kind==1?TC_Normalmap:Kind==2?TC_Grayscale:TC_Default;
+		T->PostEditChange();
+		Save(T);
+		return T;
+	}
+	UMaterial* MakePBR()
+	{
+		const TCHAR* Name=TEXT("M_LabPBR");
+		if (auto* M=Cast<UMaterial>(Existing(Name))) return M;
+		if (!CanCreate(Name)) return nullptr;
+		auto* Albedo=MakeTexture(TEXT("T_LabAlbedo"),0);
+		auto* Normal=MakeTexture(TEXT("T_LabNormal"),1);
+		auto* Height=MakeTexture(TEXT("T_LabDisplacement"),2);
+		if (!Albedo||!Normal||!Height) return nullptr;
+		auto* M=NewAsset<UMaterial>(Name);
+		if (!M) return nullptr;
+		auto Texture=[&](UTexture2D* Tex,const TCHAR* Param,EMaterialSamplerType Type,EMaterialProperty Property,int32 Y,const TCHAR* Output)
+		{
+			auto* E=Cast<UMaterialExpressionTextureSampleParameter2D>(UMaterialEditingLibrary::CreateMaterialExpression(M,UMaterialExpressionTextureSampleParameter2D::StaticClass(),-500,Y));
+			if (!E) {++Failures;return;}
+			E->Texture=Tex; E->ParameterName=FName(Param); E->SamplerType=Type;
+			if (!UMaterialEditingLibrary::ConnectMaterialProperty(E,Output,Property)) ++Failures;
+		};
+		const int32 Before=Failures;
+		Texture(Albedo,TEXT("AlbedoMap"),SAMPLERTYPE_Color,MP_BaseColor,-200,TEXT("RGB"));
+		Texture(Normal,TEXT("NormalMap"),SAMPLERTYPE_Normal,MP_Normal,50,TEXT("RGB"));
+		Texture(Height,TEXT("DisplacementMap"),SAMPLERTYPE_Grayscale,MP_Displacement,300,TEXT("R"));
+		auto* Rough=Cast<UMaterialExpressionScalarParameter>(UMaterialEditingLibrary::CreateMaterialExpression(M,UMaterialExpressionScalarParameter::StaticClass(),-500,550));
+		auto* Metal=Cast<UMaterialExpressionScalarParameter>(UMaterialEditingLibrary::CreateMaterialExpression(M,UMaterialExpressionScalarParameter::StaticClass(),-500,680));
+		if (!Rough||!Metal) {++Failures;return nullptr;}
+		Rough->ParameterName=TEXT("Roughness"); Rough->DefaultValue=0.7f;
+		Metal->ParameterName=TEXT("Metallic"); Metal->DefaultValue=0.f;
+		if (!UMaterialEditingLibrary::ConnectMaterialProperty(Rough,TEXT(""),MP_Roughness)) ++Failures;
+		if (!UMaterialEditingLibrary::ConnectMaterialProperty(Metal,TEXT(""),MP_Metallic)) ++Failures;
+		if (Before!=Failures) return nullptr;
+		UMaterialEditingLibrary::RecompileMaterial(M);
+		Save(M);
+		return M;
 	}
 	UMaterialInstanceConstant* MakeMaterials()
 	{
@@ -285,7 +429,7 @@ namespace
 	}
 	template<typename T> T* FindNode(UEdGraph* G)
 	{
-		if (G) for (auto* N:G->Nodes) if (auto* Result=Cast<T>(N)) return Result;
+		if (G) for (UEdGraphNode* N:G->Nodes) if (auto* Result=Cast<T>(N)) return Result;
 		return nullptr;
 	}
 	UAnimBlueprint* MakeAnimation()
@@ -306,7 +450,7 @@ namespace
 		auto* BP=Cast<UAnimBlueprint>(Tools.CreateAsset(Name,Folder,UAnimBlueprint::StaticClass(),Factory));
 		if (!BP) { ++Failures; return nullptr; }
 		UEdGraph* G=nullptr;
-		for (auto* Candidate:BP->FunctionGraphs) if (Candidate && FindNode<UAnimGraphNode_Root>(Candidate)) { G=Candidate; break; }
+		for (UEdGraph* Candidate:BP->FunctionGraphs) if (Candidate && FindNode<UAnimGraphNode_Root>(Candidate)) { G=Candidate; break; }
 		if (!G) { ++Failures; return nullptr; }
 		const int32 Before=Failures;
 		auto* Root=FindNode<UAnimGraphNode_Root>(G);
@@ -334,10 +478,10 @@ namespace
 		auto Transition=[&](UAnimStateNode* From,UAnimStateNode* To,FName Condition)
 		{
 			TSet<UEdGraphNode*> Old;
-			for (auto* N:SM->Nodes) Old.Add(N);
+			for (UEdGraphNode* N:SM->Nodes) Old.Add(N);
 			if (!Connect(SM,Pin(From,EGPD_Output),Pin(To,EGPD_Input))) return;
 			UAnimStateTransitionNode* New=nullptr;
-			for (auto* N:SM->Nodes) if (!Old.Contains(N)) if (auto* T=Cast<UAnimStateTransitionNode>(N)) { New=T; break; }
+			for (UEdGraphNode* N:SM->Nodes) if (!Old.Contains(N)) if (auto* T=Cast<UAnimStateTransitionNode>(N)) { New=T; break; }
 			auto* Rule=New?GraphProperty(New,TEXT("BoundGraph")):nullptr;
 			if (!Rule) { ++Failures; return; }
 			auto* Result=FindNode<UAnimGraphNode_TransitionResult>(Rule);
@@ -387,9 +531,7 @@ namespace
 		Key->SelectedKeyName=bPatrol?TEXT("PatrolPoint"):TEXT("PlayerRef");
 		Key->ResolveSelectedKey(*BB);
 		// UE 5.8 uses FValueOrBBKey_Float for this property.
-		auto* WaitProp=FindFProperty<FStructProperty>(Wait->GetClass(),TEXT("WaitTime"));
-		if (!WaitProp || !WaitProp->ImportText_Direct(TEXT("(DefaultValue=5.0)"),WaitProp->ContainerPtrToValuePtr<void>(Wait),Wait,PPF_None))
-		{ ++Failures; UE_LOG(LogPBLabGen,Error,TEXT("Could not set BT WaitTime")); return nullptr; }
+		Wait->WaitTime=FValueOrBBKey_Float(5.f);
 		auto* Select=bPatrol?NewObject<UPBLabBTSelectPatrol>(BT,NAME_None,RF_Transactional):nullptr;
 		BT->RootNode=Sequence;
 		if (Select) Sequence->Children.AddDefaulted_GetRef().ChildTask=Select;
@@ -400,6 +542,8 @@ namespace
 		Graph->Schema=UEdGraphSchema_BehaviorTree::StaticClass();
 		BT->BTGraph=Graph;
 		auto* Root=Node<UBehaviorTreeGraphNode_Root>(Graph,300,0);
+		if (auto* BlackboardProperty=FindFProperty<FObjectPropertyBase>(Root->GetClass(),TEXT("BlackboardAsset")))
+			BlackboardProperty->SetObjectPropertyValue_InContainer(Root,BB);
 		auto* Seq=Node<UBehaviorTreeGraphNode_Composite>(Graph,300,170,[Sequence](auto* N){N->NodeInstance=Sequence;});
 		auto AddTask=[&](UBTTaskNode* Task,int32 X)
 		{
@@ -428,13 +572,16 @@ int32 UPBGenerateLabsCommandlet::Main(const FString&)
 {
 	Failures=0;
 	MakePulsar(TEXT("BP_LabPulsarTimeline"),0,true);
+	MakeTickExample();
 	MakePulsar(TEXT("BP_LabPulsarFourWaves"),0,false);
 	MakePulsar(TEXT("BP_LabPulsarRandomLoop"),1,false);
 	MakePulsar(TEXT("BP_LabPulsarRedBlue"),2,false);
 	auto* MI=MakeMaterials();
-	MakeChild(TEXT("BP_LabMaterialDemo"),APBLabMaterialDemo::StaticClass(),[MI](UObject* O){CastChecked<APBLabMaterialDemo>(O)->Surface=MI;});
+	if (MI) MakeChild(TEXT("BP_LabMaterialDemo"),APBLabMaterialDemo::StaticClass(),[MI](UObject* O){CastChecked<APBLabMaterialDemo>(O)->Surface=MI;});
+	if (auto* PBR=MakePBR()) MakeChild(TEXT("BP_LabPBRDemo"),APBLabMaterialDemo::StaticClass(),[PBR](UObject* O){auto* A=CastChecked<APBLabMaterialDemo>(O);A->Surface=PBR;A->bAnimateColor=false;});
 	auto* Chest=MakeChild(TEXT("BP_LabChest"),APBLabChest::StaticClass(),[](UObject*){});
 	if (Chest) MakeChild(TEXT("BP_LabChestChild"),Chest->GeneratedClass,[](UObject* O){CastChecked<APBLabChest>(O)->OpenAngle=75.f;});
+	MakeChestTimeline(MakeInterface());
 	MakeChild(TEXT("BP_LabInteractionHub"),APBLabInteractionHub::StaticClass(),[](UObject*){});
 	auto* Anim=MakeAnimation();
 	auto* BB=MakeBlackboard();
@@ -447,10 +594,13 @@ int32 UPBGenerateLabsCommandlet::Main(const FString&)
 		A->bChasePlayer=bChase;
 		if (Anim && Anim->GeneratedClass) A->GetMesh()->SetAnimInstanceClass(Anim->GeneratedClass);
 	};
-	MakeChild(TEXT("BP_LabAgentDirectPatrol"),APBLabAgent::StaticClass(),[&](UObject* O){AgentDefaults(O,nullptr,false);});
-	MakeChild(TEXT("BP_LabAgentDirectChase"),APBLabAgent::StaticClass(),[&](UObject* O){AgentDefaults(O,nullptr,true);});
-	MakeChild(TEXT("BP_LabAgentBTPatrol"),APBLabAgent::StaticClass(),[&](UObject* O){AgentDefaults(O,Patrol,false);});
-	MakeChild(TEXT("BP_LabAgentBTChase"),APBLabAgent::StaticClass(),[&](UObject* O){AgentDefaults(O,Chase,true);});
+	if (Anim)
+	{
+		MakeChild(TEXT("BP_LabAgentDirectPatrol"),APBLabAgent::StaticClass(),[&](UObject* O){AgentDefaults(O,nullptr,false);});
+		MakeChild(TEXT("BP_LabAgentDirectChase"),APBLabAgent::StaticClass(),[&](UObject* O){AgentDefaults(O,nullptr,true);});
+		if (Patrol) MakeChild(TEXT("BP_LabAgentBTPatrol"),APBLabAgent::StaticClass(),[&](UObject* O){AgentDefaults(O,Patrol,false);});
+		if (Chase) MakeChild(TEXT("BP_LabAgentBTChase"),APBLabAgent::StaticClass(),[&](UObject* O){AgentDefaults(O,Chase,true);});
+	}
 	UE_LOG(LogPBLabGen,Display,TEXT("Lab generator finished: %d failures. Existing packages were not overwritten."),Failures);
 	return Failures ? 1 : 0;
 }

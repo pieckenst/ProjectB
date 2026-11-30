@@ -70,6 +70,10 @@ void APBLabPulsar::SetLabIntensity(float Intensity)
 {
 	PointLight->SetIntensity(FMath::Max(0.f, Intensity));
 }
+void APBLabPulsar::EnableLabTick(bool bEnabled)
+{
+	SetActorTickEnabled(bEnabled);
+}
 void APBLabPulsar::SetLabColor(FLinearColor NewColor)
 {
 	PointLight->SetLightColor(NewColor);
@@ -211,30 +215,45 @@ void APBLabChest::Open(AActor* InstigatorActor)
 {
 	if (Target == 1.f) return;
 	LastInstigator = InstigatorActor;
-	Target = 1.f; bAnimating = true; SetActorTickEnabled(true);
+	Target = 1.f;
+	AnimateLid(true);
 }
 void APBLabChest::Close()
 {
 	if (Target == 0.f) return;
-	Target = 0.f; bAnimating = true; SetActorTickEnabled(true);
+	Target = 0.f;
+	AnimateLid(false);
 }
 void APBLabChest::ActivateObject_Implementation(AActor* InstigatorActor)
 {
 	if (Target == 1.f) Close(); else Open(InstigatorActor);
 }
+void APBLabChest::AnimateLid_Implementation(bool)
+{
+	bAnimating = true;
+	SetActorTickEnabled(true);
+}
+void APBLabChest::SetLidAlpha(float Value)
+{
+	Alpha = FMath::Clamp(Value,0.f,1.f);
+	FRotator Rotation = ClosedRotation;
+	Rotation.Pitch += FMath::InterpEaseInOut(0.f, OpenAngle, Alpha, 2.f);
+	Hinge->SetRelativeRotation(Rotation);
+}
+void APBLabChest::CompleteLidAnimation()
+{
+	SetLidAlpha(Target);
+	bAnimating = false;
+	bIsOpen = Target == 1.f;
+	SetActorTickEnabled(false);
+	if (bIsOpen) OnOpened.Broadcast(LastInstigator.Get());
+}
 void APBLabChest::Tick(float Delta)
 {
 	Super::Tick(Delta);
 	if (!bAnimating) return;
-	Alpha = FMath::FInterpConstantTo(Alpha, Target, Delta, 1.f/FMath::Max(0.05f,Duration));
-	FRotator Rotation = ClosedRotation;
-	Rotation.Pitch += FMath::InterpEaseInOut(0.f, OpenAngle, Alpha, 2.f);
-	Hinge->SetRelativeRotation(Rotation);
-	if (FMath::IsNearlyEqual(Alpha,Target))
-	{
-		bAnimating = false; bIsOpen = Target == 1.f; SetActorTickEnabled(false);
-		if (bIsOpen) OnOpened.Broadcast(LastInstigator.Get());
-	}
+	SetLidAlpha(FMath::FInterpConstantTo(Alpha, Target, Delta, 1.f/FMath::Max(0.05f,Duration)));
+	if (FMath::IsNearlyEqual(Alpha,Target)) CompleteLidAnimation();
 }
 void APBLabChest::Overlap(UPrimitiveComponent*, AActor* Other, UPrimitiveComponent*, int32, bool, const FHitResult&)
 {
