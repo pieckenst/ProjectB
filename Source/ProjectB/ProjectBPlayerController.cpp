@@ -9,6 +9,7 @@
 #include "Blueprint/UserWidget.h"
 #include "ProjectB.h"
 #include "Widgets/Input/SVirtualJoystick.h"
+#include "UI/PBMenuSubsystem.h"
 
 AProjectBPlayerController::AProjectBPlayerController()
 {
@@ -19,6 +20,7 @@ AProjectBPlayerController::AProjectBPlayerController()
 void AProjectBPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
+
 
 	
 	// only spawn touch controls on local player controllers
@@ -73,4 +75,16 @@ bool AProjectBPlayerController::ShouldUseTouchControls() const
 {
 	// are we on a mobile platform? Should we force touch?
 	return SVirtualJoystick::ShouldDisplayTouchInterface() || bForceTouchControls;
+}
+
+void AProjectBPlayerController::OpenProjectBMenu()
+{
+	if (auto* Menu = UPBMenuSubsystem::FromController(this))
+		Menu->OpenMenu();
+}
+
+void AProjectBPlayerController::CloseProjectBMenu()
+{
+	if (auto* Menu = UPBMenuSubsystem::FromController(this))
+		Menu->CloseMenu();
 }

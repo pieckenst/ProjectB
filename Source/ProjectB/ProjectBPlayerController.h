@@ -24,6 +24,13 @@ public:
 	/** Constructor */
 	AProjectBPlayerController();
 
+public:
+	UFUNCTION(BlueprintCallable, Category="ProjectB|Menu")
+	void OpenProjectBMenu();
+
+	UFUNCTION(BlueprintCallable, Category="ProjectB|Menu")
+	void CloseProjectBMenu();
+
 protected:
 
 	/** Input Mapping Contexts */

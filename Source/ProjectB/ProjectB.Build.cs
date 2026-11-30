@@ -16,10 +16,13 @@ public class ProjectB : ModuleRules
             "EnhancedInput",
             "PBCharacterMovement",
             "AIModule",
+            "NavigationSystem",
+            "GameplayTasks",
             "StateTreeModule",
             "GameplayStateTreeModule",
             "UMG",
-            "Slate"
+            "Slate",
+            "SlateCore"
         });
 
         PrivateDependencyModuleNames.AddRange(new string[] { });
