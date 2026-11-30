@@ -12,6 +12,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "UObject/TopLevelAssetPath.h"
 #include "K2Node_IfThenElse.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Engine/TimelineTemplate.h"
 #include "Curves/CurveFloat.h"
 #include "EdGraph/EdGraph.h"
@@ -161,6 +162,12 @@ namespace
 		if (!F) { ++Failures; return nullptr; }
 		return Node<UK2Node_CallFunction>(G,X,Y,[F](auto* N){ N->SetFromFunction(F); });
 	}
+	UK2Node_CallFunction* PrintHello(UEdGraph* G,int32 X,int32 Y)
+	{
+		auto* N=Call(G,UKismetSystemLibrary::StaticClass(),TEXT("PrintString"),X,Y);
+		if (N) if (auto* P=N->FindPin(TEXT("InString"))) P->DefaultValue=TEXT("Hello");
+		return N;
+	}
 	UK2Node_Event* Event(UEdGraph* G,UClass* Owner,FName Name,int32 X,int32 Y)
 	{
 		// Remove only the new asset's unconnected auto-generated event of the same name.
@@ -194,7 +201,7 @@ namespace
 		UEdGraph* G=BP->UbergraphPages[0];
 		const int32 Before=Failures;
 		auto* Begin=Event(G,AActor::StaticClass(),TEXT("ReceiveBeginPlay"),0,0);
-		auto* Print=Call(G,APBLabPulsar::StaticClass(),TEXT("PrintLabMessage"),260,0);
+		auto* Print=PrintHello(G,260,0);
 		Connect(G,Then(Begin),Exec(Print));
 		auto* Custom=Node<UK2Node_CustomEvent>(G,0,350,[](auto* E){ E->CustomFunctionName=TEXT("StartLabEffect"); });
 		if (bLiteralTimeline)
@@ -251,14 +258,14 @@ namespace
 		if (!CanCreate(Name)) return nullptr;
 		auto* BP=NewBP(Name,APBLabPulsar::StaticClass());
 		if (!BP||BP->UbergraphPages.IsEmpty()) {++Failures;return nullptr;}
-		auto* G=BP->UbergraphPages[0].Get();
+		UEdGraph* G=BP->UbergraphPages[0];
 		const int32 Before=Failures;
 		auto* Begin=Event(G,AActor::StaticClass(),TEXT("ReceiveBeginPlay"),0,0);
 		auto* Enable=Call(G,APBLabPulsar::StaticClass(),TEXT("EnableLabTick"),300,0);
 		if (Enable) if (auto* P=Enable->FindPin(TEXT("bEnabled"))) P->DefaultValue=TEXT("true");
 		Connect(G,Then(Begin),Exec(Enable));
 		auto* Tick=Event(G,AActor::StaticClass(),TEXT("ReceiveTick"),0,300);
-		auto* Print=Call(G,APBLabPulsar::StaticClass(),TEXT("PrintLabMessage"),300,300);
+		auto* Print=PrintHello(G,300,300);
 		Connect(G,Then(Tick),Exec(Print));
 		if (Before!=Failures||!Compile(BP)) return nullptr;
 		CastChecked<APBLabPulsar>(BP->GeneratedClass->GetDefaultObject())->bAutoStart=false;
@@ -601,6 +608,27 @@ int32 UPBGenerateLabsCommandlet::Main(const FString&)
 		if (Patrol) MakeChild(TEXT("BP_LabAgentBTPatrol"),APBLabAgent::StaticClass(),[&](UObject* O){AgentDefaults(O,Patrol,false);});
 		if (Chase) MakeChild(TEXT("BP_LabAgentBTChase"),APBLabAgent::StaticClass(),[&](UObject* O){AgentDefaults(O,Chase,true);});
 	}
-	UE_LOG(LogPBLabGen,Display,TEXT("Lab generator finished: %d failures. Existing packages were not overwritten."),Failures);
+	// Detect omitted dependency outputs and packages that were skipped or failed.
+	const TCHAR* Expected[]={
+		TEXT("BP_LabPulsarTimeline"),TEXT("BP_LabTickExample"),TEXT("BP_LabPulsarFourWaves"),
+		TEXT("BP_LabPulsarRandomLoop"),TEXT("BP_LabPulsarRedBlue"),
+		TEXT("M_LabMaster"),TEXT("MI_LabCone"),TEXT("BP_LabMaterialDemo"),
+		TEXT("M_LabPBR"),TEXT("T_LabAlbedo"),TEXT("T_LabNormal"),TEXT("T_LabDisplacement"),TEXT("BP_LabPBRDemo"),
+		TEXT("BP_LabChest"),TEXT("BP_LabChestChild"),TEXT("BPI_LabActivateObject"),TEXT("BP_LabChestTimeline"),
+		TEXT("BP_LabInteractionHub"),TEXT("ABP_LabLocomotion"),TEXT("BB_LabAI"),
+		TEXT("BT_LabPatrol"),TEXT("BT_LabChase"),TEXT("BP_LabAgentDirectPatrol"),TEXT("BP_LabAgentDirectChase"),
+		TEXT("BP_LabAgentBTPatrol"),TEXT("BP_LabAgentBTChase")
+	};
+	int32 Present=0;
+	for (const TCHAR* Name:Expected)
+	{
+		if (!FPackageName::DoesPackageExist(PackagePath(Name)))
+		{
+			++Failures;
+			UE_LOG(LogPBLabGen,Error,TEXT("Missing output package: %s"),Name);
+		}
+		else ++Present;
+	}
+	UE_LOG(LogPBLabGen,Display,TEXT("Lab generator finished: %d/%d packages, %d failures. Existing packages were not overwritten."),Present,UE_ARRAY_COUNT(Expected),Failures);
 	return Failures ? 1 : 0;
 }

@@ -48,6 +48,7 @@ APBLabPulsar::APBLabPulsar()
 	PointLight->SetRelativeLocation(FVector(0,0,100));
 	PointLight->SetMobility(EComponentMobility::Movable);
 	PointLight->SetIntensity(0.f);
+	PointLight->SetLightColor(FLinearColor(0.1f,0.3f,1.f));
 	PointLight->SetAttenuationRadius(600.f);
 	Trigger = CreateDefaultSubobject<USphereComponent>(TEXT("Trigger"));
 	SetupTrigger(Trigger, Cone, 160.f);

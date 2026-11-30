@@ -33,18 +33,8 @@ void APBLabAIController::OnPossess(APawn* InPawn)
 	Super::OnPossess(InPawn);
 	NextIndex = 0;
 	bUsingTree = false;
-	const auto* Agent = Cast<APBLabAgent>(InPawn);
-	if (!Agent) return;
-	if (Agent->BehaviorTree && Agent->BehaviorTree->BlackboardAsset)
-	{
-		UBlackboardComponent* BB = nullptr;
-		if (UseBlackboard(Agent->BehaviorTree->BlackboardAsset,BB) && BB)
-		{
-			BB->SetValueAsObject(TEXT("PlayerRef"),UGameplayStatics::GetPlayerPawn(this,0));
-			bUsingTree = RunBehaviorTree(Agent->BehaviorTree);
-		}
-	}
-	if (!bUsingTree) Schedule(0.1f);
+	bTreeAttempted = false;
+	if (Cast<APBLabAgent>(InPawn)) Schedule(0.1f);
 }
 void APBLabAIController::OnUnPossess()
 {
@@ -78,6 +68,21 @@ void APBLabAIController::NextMove()
 {
 	const auto* Agent = Cast<APBLabAgent>(GetPawn());
 	if (!Agent || bUsingTree) return;
+	// AI possession may precede the player pawn's creation. Wait instead of starting
+	// a chase tree with a null PlayerRef.
+	if (!bTreeAttempted && Agent->BehaviorTree && Agent->BehaviorTree->BlackboardAsset)
+	{
+		APawn* Player = UGameplayStatics::GetPlayerPawn(this,0);
+		if (Agent->bChasePlayer && !Player) { Schedule(0.25f); return; }
+		bTreeAttempted = true;
+		UBlackboardComponent* BB = nullptr;
+		if (UseBlackboard(Agent->BehaviorTree->BlackboardAsset,BB) && BB)
+		{
+			BB->SetValueAsObject(TEXT("PlayerRef"),Player);
+			bUsingTree = RunBehaviorTree(Agent->BehaviorTree);
+			if (bUsingTree) return;
+		}
+	}
 	bStartingMove = true;
 	EPathFollowingRequestResult::Type Result = EPathFollowingRequestResult::Failed;
 	if (Agent->bChasePlayer)

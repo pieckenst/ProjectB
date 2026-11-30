@@ -40,6 +40,7 @@ protected:
 private:
 	int32 NextIndex = 0;
 	bool bUsingTree = false;
+	bool bTreeAttempted = false;
 	bool bStartingMove = false;
 	FTimerHandle NextMoveTimer;
 	void NextMove();
