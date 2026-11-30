@@ -35,10 +35,17 @@ void APBLabAIController::OnPossess(APawn* InPawn)
 {
 	Super::OnPossess(InPawn);
 	NextIndex = 0;
+	NextLocalIndex = 0;
+	LastChaseTarget.Reset();
 	PatrolOrigin = InPawn ? InPawn->GetActorTransform() : FTransform::Identity;
 	bUsingTree = false;
 	bTreeAttempted = false;
-	if (Cast<APBLabAgent>(InPawn)) Schedule(0.1f);
+	if (const auto* Agent=Cast<APBLabAgent>(InPawn))
+	{
+		if (Agent->bChasePlayer)
+			GetWorldTimerManager().SetTimer(TargetRefreshTimer,this,&APBLabAIController::RefreshChaseTarget,0.5f,true);
+		Schedule(0.1f);
+	}
 }
 void APBLabAIController::OnUnPossess()
 {
@@ -64,7 +71,8 @@ bool APBLabAIController::SelectPatrolPoint(FVector& Point)
 	const int32 Count=Agent->PatrolPoints.Num();
 	for (int32 I=0;I<Count;++I)
 	{
-		const int32 Index=NextIndex++%Count;
+		const int32 Index=NextIndex%Count;
+		NextIndex=(Index+1)%Count;
 		if (const auto* Target=Agent->PatrolPoints[Index].Get(); IsValid(Target) && Target->GetWorld()==GetWorld())
 			if (Project(Target->GetActorLocation())) return true;
 	}
@@ -72,7 +80,8 @@ bool APBLabAIController::SelectPatrolPoint(FVector& Point)
 	const int32 LocalCount=Agent->LocalPatrolOffsets.Num();
 	for (int32 I=0;I<LocalCount;++I)
 	{
-		const int32 Index=NextIndex++%LocalCount;
+		const int32 Index=NextLocalIndex%LocalCount;
+		NextLocalIndex=(Index+1)%LocalCount;
 		if (Project(PatrolOrigin.TransformPositionNoScale(Agent->LocalPatrolOffsets[Index]))) return true;
 	}
 	return false;
@@ -97,13 +106,24 @@ AActor* APBLabAIController::ResolveChaseTarget() const
 }
 void APBLabAIController::RefreshChaseTarget()
 {
+	const auto* Agent=Cast<APBLabAgent>(GetPawn());
+	if (!Agent || !Agent->bChasePlayer) return;
+	AActor* Target=ResolveChaseTarget();
 	if (bUsingTree)
-		if (auto* BB=GetBlackboardComponent())
-		{
-			AActor* Target=ResolveChaseTarget();
-			if (BB->GetValueAsObject(TEXT("PlayerRef"))!=Target)
-				BB->SetValueAsObject(TEXT("PlayerRef"),Target);
-		}
+	{
+		if (auto* BB=GetBlackboardComponent(); BB && BB->GetValueAsObject(TEXT("PlayerRef"))!=Target)
+			BB->SetValueAsObject(TEXT("PlayerRef"),Target);
+		return;
+	}
+	if (LastChaseTarget.Get()!=Target || LastChaseTarget.IsStale())
+	{
+		// Abort only the old path; suppress completion callback scheduling while replanning.
+		bStartingMove=true;
+		StopMovement();
+		bStartingMove=false;
+		LastChaseTarget=Target;
+		Schedule(0.05f);
+	}
 }
 void APBLabAIController::Schedule(float Delay)
 {
@@ -125,19 +145,16 @@ void APBLabAIController::NextMove()
 		{
 			BB->SetValueAsObject(TEXT("PlayerRef"),Player);
 			bUsingTree = RunBehaviorTree(Agent->BehaviorTree);
-			if (bUsingTree)
-			{
-				if (Agent->bChasePlayer) GetWorldTimerManager().SetTimer(TargetRefreshTimer,this,&APBLabAIController::RefreshChaseTarget,0.5f,true);
-				return;
-			}
+			if (bUsingTree) return;
 		}
 	}
 	bStartingMove = true;
 	EPathFollowingRequestResult::Type Result = EPathFollowingRequestResult::Failed;
 	if (Agent->bChasePlayer)
 	{
-		if (AActor* Player = ResolveChaseTarget())
-			Result = MoveToActor(Player,100.f);
+		AActor* Player=ResolveChaseTarget();
+		LastChaseTarget=Player;
+		if (Player) Result=MoveToActor(Player,100.f);
 	}
 	else
 	{

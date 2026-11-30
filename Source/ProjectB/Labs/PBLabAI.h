@@ -47,6 +47,8 @@ protected:
 	virtual void OnMoveCompleted(FAIRequestID RequestID, const FPathFollowingResult& Result) override;
 private:
 	int32 NextIndex = 0;
+	int32 NextLocalIndex = 0;
+	TWeakObjectPtr<AActor> LastChaseTarget;
 	bool bUsingTree = false;
 	bool bTreeAttempted = false;
 	bool bStartingMove = false;
