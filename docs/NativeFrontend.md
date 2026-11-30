@@ -6,7 +6,7 @@ This change adds a C++/UMG frontend to the existing first-person controller. It 
 
 1. Close the editor, regenerate project files if needed, build ProjectBEditor Win64 Development using the same UE 5.8 installation as the project.
 2. Launch Standalone or a packaged build of the existing Lvl_FirstPerson map. The frontend is a startup overlay on that map, not a separate empty menu level. Play/Resume dismisses it.
-3. PIE skips automatic startup menu; F10 opens it manually (Esc may be intercepted by the editor). Use -PBNoMenu to skip automatic startup in standalone.
+3. PIE skips automatic startup menu; F10 opens it manually (Esc may be intercepted by the editor). Use -PBNoMenu to skip automatic startup in standalone. Use -PBLaptop to apply the laptop preset once per process before normal gameplay; this does not automatically save unless settings are applied in the menu.
 4. The integration uses AProjectBPlayerController; game modes with unrelated controllers are not covered. The future dedicated main-menu map can use this widget/controller or a dedicated menu game mode.
 5. The menu is intentionally single-player only. No session/save-game features are implemented.
 
@@ -14,7 +14,7 @@ This change adds a C++/UMG frontend to the existing first-person controller. It 
 
 Preferences are saved in the normal machine-local GameUserSettings.ini, not the shared project config. The project still compiles Lumen, Virtual Shadow Maps, Substrate, hardware ray tracing and DX12 SM6. Presets change scalability, internal resolution and FPS limit. Low/Medium use UE scalability to disable Lumen GI/reflections; High/Epic retain them on supported hardware. Project-wide feature toggles which require a restart are not offered as fake live controls.
 
-Laptop uses Low, 55% TAAU, 30 FPS. Balanced uses Medium, 67% TSR, 60 FPS. Desktop uses High, 80% TSR, 60 FPS. Ultra uses Epic, 100% TSR, 60 FPS. Presets apply immediately. Individual options are staged until Apply. Display mode changes revert after 15 real-time seconds unless confirmed; in PIE output resolution/mode is intentionally unchanged.
+Laptop uses Low, 55% TAAU, 30 FPS. Balanced uses Medium, 67% TSR, 60 FPS. Desktop uses High, 80% TSR, 60 FPS. Ultra uses Epic, 100% TSR, 60 FPS. Presets apply immediately. Individual options are staged until Apply. Borderless uses the desktop resolution. Display mode changes revert after 15 real-time seconds unless confirmed; in PIE output resolution/mode is intentionally unchanged.
 
 Dynamic resolution uses UE GameUserSettings and r.DynamicRes.* with a target frame time and min/max resolution. Actual availability depends on the RHI/platform; fixed scaling remains available. Native is 100% with TAA; FSR owns its own quality scale, so dynamic resolution is disabled with either Native or FSR. No automatic changes to shadow/texture quality during gameplay.
 

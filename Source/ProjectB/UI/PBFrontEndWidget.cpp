@@ -15,6 +15,8 @@
 #include "Engine/World.h"
 #include "HAL/PlatformTime.h"
 #include "Input/Reply.h"
+#include "Input/Events.h"
+#include "Fonts/SlateFontInfo.h"
 #include "InputCoreTypes.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Styling/SlateColor.h"
@@ -165,10 +167,10 @@ void UPBFrontEndWidget::ShowDisplay()
 		Resolutions.Sort([](const FIntPoint& A, const FIntPoint& B){ return A.X == B.X ? A.Y < B.Y : A.X < B.X; });
 		TArray<FString> Labels;
 		for (const auto& R : Resolutions) Labels.Add(FString::Printf(TEXT("%d x %d"), R.X, R.Y));
-		AddChoice("resolution", LOCTEXT("Resolution", "Output resolution"), Labels, Resolutions.IndexOfByKey(S->GetScreenResolution()));
-		AddChoice("window", LOCTEXT("Mode", "Window mode"), {TEXT("Fullscreen"),TEXT("Borderless"),TEXT("Windowed")}, int32(S->GetFullscreenMode()));
-		AddChoice("vsync", LOCTEXT("Vsync", "Vertical sync"), OffOn, S->IsVSyncEnabled() ? 1 : 0);
-		AddChoice("fps", LOCTEXT("FPS", "Frame rate limit"), FPS, Nearest(FPS, S->GetFrameRateLimit()));
+		AddChoice(FName(TEXT("resolution")), LOCTEXT("Resolution", "Output resolution"), Labels, Resolutions.IndexOfByKey(S->GetScreenResolution()));
+		AddChoice(FName(TEXT("window")), LOCTEXT("Mode", "Window mode"), {TEXT("Fullscreen"),TEXT("Borderless"),TEXT("Windowed")}, int32(S->GetFullscreenMode()));
+		AddChoice(FName(TEXT("vsync")), LOCTEXT("Vsync", "Vertical sync"), OffOn, S->IsVSyncEnabled() ? 1 : 0);
+		AddChoice(FName(TEXT("fps")), LOCTEXT("FPS", "Frame rate limit"), FPS, Nearest(FPS, S->GetFrameRateLimit()));
 		AddButton(LOCTEXT("ApplyDisplay", "Apply display settings"), GET_FUNCTION_NAME_CHECKED(UPBFrontEndWidget, ApplyDisplay));
 		if (GetWorld()->WorldType == EWorldType::PIE)
 			SetNotice(LOCTEXT("PIE", "PIE: window mode and output resolution are not changed. Test these in Standalone."));
@@ -188,29 +190,29 @@ void UPBFrontEndWidget::ShowGraphics()
 		AddButton(LOCTEXT("Balanced", "Balanced"), GET_FUNCTION_NAME_CHECKED(UPBFrontEndWidget, Balanced));
 		AddButton(LOCTEXT("Desktop", "Desktop / Lumen High"), GET_FUNCTION_NAME_CHECKED(UPBFrontEndWidget, Desktop));
 		AddButton(LOCTEXT("Ultra", "Ultra / Lumen Epic"), GET_FUNCTION_NAME_CHECKED(UPBFrontEndWidget, Ultra));
-		AddChoice("view", LOCTEXT("View", "View distance"), Quality, S->GetViewDistanceQuality());
-		AddChoice("shadows", LOCTEXT("Shadows", "Shadows"), Quality, S->GetShadowQuality());
-		AddChoice("textures", LOCTEXT("Textures", "Textures"), Quality, S->GetTextureQuality());
-		AddChoice("effects", LOCTEXT("Effects", "Effects"), Quality, S->GetVisualEffectQuality());
-		AddChoice("post", LOCTEXT("Post", "Post processing"), Quality, S->GetPostProcessingQuality());
-		AddChoice("foliage", LOCTEXT("Foliage", "Foliage"), Quality, S->GetFoliageQuality());
-		AddChoice("shading", LOCTEXT("Shading", "Shading"), Quality, S->GetShadingQuality());
-		AddChoice("aa", LOCTEXT("AA", "Anti-aliasing quality"), Quality, S->GetAntiAliasingQuality());
-		AddChoice("gi", LOCTEXT("GI", "Global illumination (High/Epic: Lumen)"), Quality, S->GetGlobalIlluminationQuality());
-		AddChoice("reflections", LOCTEXT("Reflections", "Reflections (High/Epic: Lumen)"), Quality, S->GetReflectionQuality());
+		AddChoice(FName(TEXT("view")), LOCTEXT("View", "View distance"), Quality, S->GetViewDistanceQuality());
+		AddChoice(FName(TEXT("shadows")), LOCTEXT("Shadows", "Shadows"), Quality, S->GetShadowQuality());
+		AddChoice(FName(TEXT("textures")), LOCTEXT("Textures", "Textures"), Quality, S->GetTextureQuality());
+		AddChoice(FName(TEXT("effects")), LOCTEXT("Effects", "Effects"), Quality, S->GetVisualEffectQuality());
+		AddChoice(FName(TEXT("post")), LOCTEXT("Post", "Post processing"), Quality, S->GetPostProcessingQuality());
+		AddChoice(FName(TEXT("foliage")), LOCTEXT("Foliage", "Foliage"), Quality, S->GetFoliageQuality());
+		AddChoice(FName(TEXT("shading")), LOCTEXT("Shading", "Shading"), Quality, S->GetShadingQuality());
+		AddChoice(FName(TEXT("aa")), LOCTEXT("AA", "Anti-aliasing quality"), Quality, S->GetAntiAliasingQuality());
+		AddChoice(FName(TEXT("gi")), LOCTEXT("GI", "Global illumination (High/Epic: Lumen)"), Quality, S->GetGlobalIlluminationQuality());
+		AddChoice(FName(TEXT("reflections")), LOCTEXT("Reflections", "Reflections (High/Epic: Lumen)"), Quality, S->GetReflectionQuality());
 		TArray<FString> Upscalers = {TEXT("Native / TAA"), TEXT("TAAU"), TEXT("TSR")};
 		if (UPBGameUserSettings::HasFSRPlugin()) Upscalers.Add(TEXT("AMD FSR"));
-		AddChoice("upscale", LOCTEXT("Upscale", "Upscaler"), Upscalers,
+		AddChoice(FName(TEXT("upscale")), LOCTEXT("Upscale", "Upscaler"), Upscalers,
 			S->Upscaler == EPBUpscaler::FSR && Upscalers.Num() == 3 ? 2 : int32(S->Upscaler));
 		float Normalized, Current, Minimum, Maximum;
 		S->GetResolutionScaleInformationEx(Normalized, Current, Minimum, Maximum);
-		AddChoice("scale", LOCTEXT("Scale", "Internal render resolution (%)"), Percent, Nearest(Percent, Current));
-		AddChoice("fsr", LOCTEXT("FSRMode", "FSR quality (FSR only)"), {TEXT("Native AA"),TEXT("Quality"),TEXT("Balanced"),TEXT("Performance"),TEXT("Ultra Performance")}, S->FSRQuality);
-		AddChoice("dynamic", LOCTEXT("Dynamic", "Dynamic resolution (TSR/TAAU)"), OffOn, S->IsDynamicResolutionEnabled()?1:0);
-		AddChoice("target", LOCTEXT("Target", "Dynamic target FPS"), {TEXT("30"),TEXT("45"),TEXT("60"),TEXT("90"),TEXT("120")}, Nearest({TEXT("30"),TEXT("45"),TEXT("60"),TEXT("90"),TEXT("120")}, S->DynamicTargetFPS));
-		AddChoice("min", LOCTEXT("Min", "Minimum dynamic scale (%)"), Percent, Nearest(Percent, S->DynamicMinPercent));
-		AddChoice("max", LOCTEXT("Max", "Maximum dynamic scale (%)"), Percent, Nearest(Percent, S->DynamicMaxPercent));
-		AddChoice("blur", LOCTEXT("Blur", "Motion blur"), OffOn, S->bPBMotionBlur?1:0);
+		AddChoice(FName(TEXT("scale")), LOCTEXT("Scale", "Internal render resolution (%)"), Percent, Nearest(Percent, Current));
+		AddChoice(FName(TEXT("fsr")), LOCTEXT("FSRMode", "FSR quality (FSR only)"), {TEXT("Native AA"),TEXT("Quality"),TEXT("Balanced"),TEXT("Performance"),TEXT("Ultra Performance")}, S->FSRQuality);
+		AddChoice(FName(TEXT("dynamic")), LOCTEXT("Dynamic", "Dynamic resolution (TSR/TAAU)"), OffOn, S->IsDynamicResolutionEnabled()?1:0);
+		AddChoice(FName(TEXT("target")), LOCTEXT("Target", "Dynamic target FPS"), {TEXT("30"),TEXT("45"),TEXT("60"),TEXT("90"),TEXT("120")}, Nearest({TEXT("30"),TEXT("45"),TEXT("60"),TEXT("90"),TEXT("120")}, S->DynamicTargetFPS));
+		AddChoice(FName(TEXT("min")), LOCTEXT("Min", "Minimum dynamic scale (%)"), Percent, Nearest(Percent, S->DynamicMinPercent));
+		AddChoice(FName(TEXT("max")), LOCTEXT("Max", "Maximum dynamic scale (%)"), Percent, Nearest(Percent, S->DynamicMaxPercent));
+		AddChoice(FName(TEXT("blur")), LOCTEXT("Blur", "Motion blur"), OffOn, S->bPBMotionBlur?1:0);
 		AddButton(LOCTEXT("ApplyGraphics", "Apply graphics settings"), GET_FUNCTION_NAME_CHECKED(UPBFrontEndWidget, ApplyGraphics));
 		SetNotice(UPBGameUserSettings::HasFSRPlugin()
 			? LOCTEXT("FSRFound", "FSR plugin detected; GPU/driver support is determined by the plugin. Dynamic resolution is disabled when FSR or Native is selected.")
@@ -240,25 +242,25 @@ void UPBFrontEndWidget::ApplyGraphics()
 {
 	auto* S = UPBGameUserSettings::Get();
 	if (!S) return;
-	S->SetViewDistanceQuality(Choice("view"));
-	S->SetShadowQuality(Choice("shadows"));
-	S->SetTextureQuality(Choice("textures"));
-	S->SetVisualEffectQuality(Choice("effects"));
-	S->SetPostProcessingQuality(Choice("post"));
-	S->SetFoliageQuality(Choice("foliage"));
-	S->SetShadingQuality(Choice("shading"));
-	S->SetAntiAliasingQuality(Choice("aa"));
-	S->SetGlobalIlluminationQuality(Choice("gi"));
-	S->SetReflectionQuality(Choice("reflections"));
-	S->Upscaler = static_cast<EPBUpscaler>(Choice("upscale",2));
-	S->SetResolutionScaleValueEx(FCString::Atof(*Percent[Choice("scale",7)]));
-	S->FSRQuality = Choice("fsr",1);
-	S->SetDynamicResolutionEnabled(Choice("dynamic") == 1);
+	S->SetViewDistanceQuality(Choice(FName(TEXT("view"))));
+	S->SetShadowQuality(Choice(FName(TEXT("shadows"))));
+	S->SetTextureQuality(Choice(FName(TEXT("textures"))));
+	S->SetVisualEffectQuality(Choice(FName(TEXT("effects"))));
+	S->SetPostProcessingQuality(Choice(FName(TEXT("post"))));
+	S->SetFoliageQuality(Choice(FName(TEXT("foliage"))));
+	S->SetShadingQuality(Choice(FName(TEXT("shading"))));
+	S->SetAntiAliasingQuality(Choice(FName(TEXT("aa"))));
+	S->SetGlobalIlluminationQuality(Choice(FName(TEXT("gi"))));
+	S->SetReflectionQuality(Choice(FName(TEXT("reflections"))));
+	S->Upscaler = static_cast<EPBUpscaler>(Choice(FName(TEXT("upscale")),2));
+	S->SetResolutionScaleValueEx(FCString::Atof(*Percent[Choice(FName(TEXT("scale")),7)]));
+	S->FSRQuality = Choice(FName(TEXT("fsr")),1);
+	S->SetDynamicResolutionEnabled(Choice(FName(TEXT("dynamic"))) == 1);
 	const int32 Targets[] = {30,45,60,90,120};
-	S->DynamicTargetFPS = Targets[Choice("target")];
-	S->DynamicMinPercent = FCString::Atof(*Percent[Choice("min")]);
-	S->DynamicMaxPercent = FCString::Atof(*Percent[Choice("max",7)]);
-	S->bPBMotionBlur = Choice("blur") == 1;
+	S->DynamicTargetFPS = Targets[Choice(FName(TEXT("target")))];
+	S->DynamicMinPercent = FCString::Atof(*Percent[Choice(FName(TEXT("min")))]);
+	S->DynamicMaxPercent = FCString::Atof(*Percent[Choice(FName(TEXT("max")),7)]);
+	S->bPBMotionBlur = Choice(FName(TEXT("blur"))) == 1;
 	S->ApplyNonResolutionSettings();
 	S->SaveSettings();
 	ShowGraphics();
@@ -269,10 +271,10 @@ void UPBFrontEndWidget::ApplyDisplay()
 {
 	auto* S = UPBGameUserSettings::Get();
 	if (!S || bVideoPending) return;
-	S->SetVSyncEnabled(Choice("vsync") == 1);
-	S->SetFrameRateLimit(FCString::Atof(*FPS[Choice("fps")]));
+	S->SetVSyncEnabled(Choice(FName(TEXT("vsync"))) == 1);
+	S->SetFrameRateLimit(FCString::Atof(*FPS[Choice(FName(TEXT("fps")))]));
 	S->ApplyNonResolutionSettings();
-	if (GetWorld()->WorldType == EWorldType::PIE || !Resolutions.IsValidIndex(Choice("resolution")))
+	if (GetWorld()->WorldType == EWorldType::PIE || !Resolutions.IsValidIndex(Choice(FName(TEXT("resolution")))))
 	{
 		S->SaveSettings();
 		SetNotice(LOCTEXT("PIESaved", "VSync and FPS limit saved; output mode unchanged."));
@@ -280,9 +282,9 @@ void UPBFrontEndWidget::ApplyDisplay()
 	}
 	OldResolution = S->GetScreenResolution();
 	OldWindowMode = S->GetFullscreenMode();
-	const FIntPoint NewResolution = Resolutions[Choice("resolution")];
-	const auto NewMode = static_cast<EWindowMode::Type>(Choice("window"));
-	if (NewResolution == OldResolution && NewMode == OldWindowMode)
+	const auto NewMode = static_cast<EWindowMode::Type>(Choice(FName(TEXT("window"))));
+	const FIntPoint NewResolution = NewMode == EWindowMode::WindowedFullscreen ? S->GetDesktopResolution() : Resolutions[Choice(FName(TEXT("resolution")))];
+	if (NewResolution == OldResolution && NewMode == OldWindowMode.GetValue())
 	{
 		S->SaveSettings();
 		SetNotice(LOCTEXT("DisplaySaved", "Display settings saved."));

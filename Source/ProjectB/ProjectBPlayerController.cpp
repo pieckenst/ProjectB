@@ -15,6 +15,8 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "InputCoreTypes.h"
+#include "Components/InputComponent.h"
+#include "Engine/World.h"
 
 AProjectBPlayerController::AProjectBPlayerController()
 {
@@ -114,7 +116,13 @@ void AProjectBPlayerController::OpenProjectBMenu()
 
 	bMenuPreviousCursor = bShowMouseCursor;
 	bMenuOwnsPause = !UGameplayStatics::IsGamePaused(this) && SetPause(true);
-	FrontEnd->AddToPlayerScreen(100);
+	if (!FrontEnd->AddToPlayerScreen(100))
+	{
+		FrontEnd = nullptr;
+		if (bMenuOwnsPause) SetPause(false);
+		bMenuOwnsPause = false;
+		return;
+	}
 	bShowMouseCursor = true;
 	FInputModeUIOnly Mode;
 	Mode.SetWidgetToFocus(FrontEnd->TakeWidget());

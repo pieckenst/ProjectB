@@ -1,6 +1,8 @@
 #include "UI/PBGameUserSettings.h"
 #include "Engine/Engine.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 
 namespace
 {
@@ -48,6 +50,14 @@ void UPBGameUserSettings::SetGraphicsPreset(EPBGraphicsPreset Preset)
 
 void UPBGameUserSettings::ApplyNonResolutionSettings()
 {
+	// Explicit rescue profile for a slow machine. Once per process, not a global project change.
+	static bool bCheckedLaptopArg = false;
+	if (!bCheckedLaptopArg && GEngine)
+	{
+		bCheckedLaptopArg = true;
+		if (FParse::Param(FCommandLine::Get(), TEXT("PBLaptop")))
+			SetGraphicsPreset(EPBGraphicsPreset::Laptop);
+	}
 	FSRQuality = FMath::Clamp(FSRQuality, 0, 4);
 	DynamicTargetFPS = FMath::Clamp(DynamicTargetFPS, 20, 120);
 	DynamicMinPercent = FMath::Clamp(DynamicMinPercent, 50.f, 100.f);

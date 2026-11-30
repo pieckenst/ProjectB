@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "Containers/Ticker.h"
+#include "GenericPlatform/GenericWindow.h"
 #include "PBFrontEndWidget.generated.h"
 
 class UVerticalBox;
