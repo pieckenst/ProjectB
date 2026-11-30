@@ -69,6 +69,10 @@ public:
 	static FLinearColor AddColors(FLinearColor Color1, FLinearColor Color2);
 	UFUNCTION(BlueprintCallable, Category="Labs")
 	void PrintLabMessage();
+	UFUNCTION(BlueprintCallable, Category="Labs")
+	void SetLabIntensity(float Intensity);
+	UFUNCTION(BlueprintCallable, Category="Labs")
+	void SetLabColor(FLinearColor NewColor);
 	virtual void ActivateObject_Implementation(AActor* InstigatorActor) override;
 protected:
 	virtual void BeginPlay() override;
@@ -105,7 +109,7 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Labs")
 	TObjectPtr<USphereComponent> Trigger;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Labs")
-	float OpenAngle = -105.f;
+	float OpenAngle = 105.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Labs", meta=(ClampMin="0.05"))
 	float Duration = 1.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Labs")

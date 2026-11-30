@@ -66,6 +66,14 @@ FLinearColor APBLabPulsar::AddColors(FLinearColor A, FLinearColor B)
 {
 	return FLinearColor(A.R+B.R, A.G+B.G, A.B+B.B, A.A+B.A);
 }
+void APBLabPulsar::SetLabIntensity(float Intensity)
+{
+	PointLight->SetIntensity(FMath::Max(0.f, Intensity));
+}
+void APBLabPulsar::SetLabColor(FLinearColor NewColor)
+{
+	PointLight->SetLightColor(NewColor);
+}
 void APBLabPulsar::SetRandomColor()
 {
 	PointLight->SetLightColor(FLinearColor(FMath::FRand(),FMath::FRand(),FMath::FRand(),1));
