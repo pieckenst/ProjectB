@@ -1,4 +1,6 @@
 #include "Labs/PBLabActors.h"
+#include "Labs/PBLabInteractionSubsystem.h"
+#include "UI/PBMenuSubsystem.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SphereComponent.h"
@@ -57,6 +59,8 @@ void APBLabPulsar::BeginPlay()
 {
 	Super::BeginPlay();
 	Trigger->OnComponentBeginOverlap.AddDynamic(this, &APBLabPulsar::Overlap);
+	if (auto* S = GetWorld()->GetSubsystem<UPBLabInteractionSubsystem>())
+		S->OnInteract.AddUniqueDynamic(this, &APBLabPulsar::HandleWorldInteraction);
 	if (bAutoStart) StartEffect();
 }
 void APBLabPulsar::PrintLabMessage()
@@ -158,6 +162,8 @@ void APBLabPulsar::Tick(float Delta)
 }
 void APBLabPulsar::EndPlay(const EEndPlayReason::Type Reason)
 {
+	if (auto* S = GetWorld()->GetSubsystem<UPBLabInteractionSubsystem>())
+		S->OnInteract.RemoveDynamic(this, &APBLabPulsar::HandleWorldInteraction);
 	StopEffect();
 	Super::EndPlay(Reason);
 }
@@ -173,6 +179,12 @@ void APBLabPulsar::Overlap(UPrimitiveComponent*, AActor* Other, UPrimitiveCompon
 		SetRandomColor();
 		UKismetSystemLibrary::PrintString(this, GetName(), true, true);
 	}
+}
+
+void APBLabPulsar::HandleWorldInteraction(AActor* InstigatorActor, float Range)
+{
+	if (IsValid(InstigatorActor) && FVector::DistSquared(GetActorLocation(),InstigatorActor->GetActorLocation()) <= FMath::Square(Range))
+		IPBLabActivatable::Execute_ActivateObject(this, InstigatorActor);
 }
 
 APBLabChest::APBLabChest()
@@ -207,10 +219,14 @@ void APBLabChest::BeginPlay()
 	Super::BeginPlay();
 	ClosedRotation = Hinge->GetRelativeRotation();
 	Trigger->OnComponentBeginOverlap.AddDynamic(this, &APBLabChest::Overlap);
-	TArray<AActor*> Hubs;
-	UGameplayStatics::GetAllActorsOfClass(this, APBLabInteractionHub::StaticClass(), Hubs);
-	for (AActor* A : Hubs)
-		CastChecked<APBLabInteractionHub>(A)->OnInteract.AddUniqueDynamic(this, &APBLabChest::HandleDispatcher);
+	if (auto* S = GetWorld()->GetSubsystem<UPBLabInteractionSubsystem>())
+		S->OnInteract.AddUniqueDynamic(this, &APBLabChest::HandleDispatcher);
+}
+void APBLabChest::EndPlay(const EEndPlayReason::Type Reason)
+{
+	if (auto* S = GetWorld()->GetSubsystem<UPBLabInteractionSubsystem>())
+		S->OnInteract.RemoveDynamic(this, &APBLabChest::HandleDispatcher);
+	Super::EndPlay(Reason);
 }
 void APBLabChest::Open(AActor* InstigatorActor)
 {
@@ -260,38 +276,62 @@ void APBLabChest::Overlap(UPrimitiveComponent*, AActor* Other, UPrimitiveCompone
 {
 	if (bOpenOnApproach && IsPlayer(Other)) Open(Other);
 }
-void APBLabChest::HandleDispatcher(AActor* InstigatorActor)
+void APBLabChest::HandleDispatcher(AActor* InstigatorActor, float Range)
 {
-	if (IsValid(InstigatorActor) && Trigger->IsOverlappingActor(InstigatorActor))
+	if (IsValid(InstigatorActor) && Trigger->IsOverlappingActor(InstigatorActor)
+		&& FVector::DistSquared(GetActorLocation(),InstigatorActor->GetActorLocation()) <= FMath::Square(Range))
 		IPBLabActivatable::Execute_ActivateObject(this, InstigatorActor);
 }
 void APBLabInteractionHub::BeginPlay()
 {
 	Super::BeginPlay();
-	if (APlayerController* PC = UGameplayStatics::GetPlayerController(this,0))
+	RefreshInput();
+	// The pawn/controller may appear later or be replaced during gameplay.
+	GetWorldTimerManager().SetTimer(BindTimer,this,&APBLabInteractionHub::RefreshInput,0.5f,true);
+}
+void APBLabInteractionHub::RefreshInput()
+{
+	APlayerController* PC = nullptr;
+	if (bBindKeyboard && GetNetMode() == NM_Standalone)
+		for (auto It=GetWorld()->GetPlayerControllerIterator(); It; ++It)
+			if (auto* Candidate=It->Get(); IsValid(Candidate) && Candidate->IsLocalPlayerController())
+			{ PC=Candidate; break; }
+	if (PC == BoundController.Get() && (PC == nullptr || InputComponent)) return;
+	if (auto* Old=BoundController.Get()) DisableInput(Old);
+	BoundController.Reset();
+	if (!PC) return;
+	EnableInput(PC);
+	if (InputComponent)
 	{
-		EnableInput(PC);
-		if (InputComponent)
+		// EnableInput may reuse the component; do not add duplicate bindings.
+		if (BoundInputComponent.Get()!=InputComponent)
 		{
 			auto& Binding = InputComponent->BindKey(EKeys::E,IE_Pressed,this,&APBLabInteractionHub::Interact);
 			Binding.bConsumeInput = false;
+			BoundInputComponent=InputComponent;
 		}
+		BoundController=PC;
 	}
+}
+void APBLabInteractionHub::EndPlay(const EEndPlayReason::Type Reason)
+{
+	GetWorldTimerManager().ClearTimer(BindTimer);
+	if (auto* PC=BoundController.Get()) DisableInput(PC);
+	BoundController.Reset();
+	Super::EndPlay(Reason);
 }
 void APBLabInteractionHub::Interact()
 {
-	APawn* Pawn = UGameplayStatics::GetPlayerPawn(this,0);
-	if (!Pawn) return;
-	OnInteract.Broadcast(Pawn);
-	TArray<AActor*> Targets;
-	UGameplayStatics::GetAllActorsWithInterface(this,UPBLabActivatable::StaticClass(),Targets);
-	for (AActor* A : Targets)
-	{
-		// Chests listen to the dispatcher; do not activate them twice.
-		if (!IsValid(A) || A->IsA<APBLabChest>()) continue;
-		if (FVector::DistSquared(A->GetActorLocation(),Pawn->GetActorLocation()) <= FMath::Square(Range))
-			IPBLabActivatable::Execute_ActivateObject(A,Pawn);
-	}
+	auto* PC=BoundController.Get();
+	if (!PC) return;
+	if (auto* Menu=UPBMenuSubsystem::FromController(PC); Menu && Menu->IsMenuOpen()) return;
+	InteractFrom(PC->GetPawn());
+}
+void APBLabInteractionHub::InteractFrom(AActor* InstigatorActor)
+{
+	if (auto* S=GetWorld()->GetSubsystem<UPBLabInteractionSubsystem>())
+		if (S->DispatchInteraction(InstigatorActor,Range))
+			OnInteract.Broadcast(InstigatorActor);
 }
 
 APBLabMaterialDemo::APBLabMaterialDemo()

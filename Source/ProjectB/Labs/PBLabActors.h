@@ -15,6 +15,8 @@ class UCurveFloat;
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
 class APawn;
+class APlayerController;
+class UInputComponent;
 
 UINTERFACE(BlueprintType)
 class PROJECTB_API UPBLabActivatable : public UInterface
@@ -94,6 +96,8 @@ private:
 	UFUNCTION()
 	void Overlap(UPrimitiveComponent* Overlapped, AActor* Other, UPrimitiveComponent* OtherComp,
 		int32 BodyIndex, bool bSweep, const FHitResult& Hit);
+	UFUNCTION()
+	void HandleWorldInteraction(AActor* InstigatorActor, float Range);
 };
 
 UCLASS(Blueprintable)
@@ -135,6 +139,7 @@ public:
 protected:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 private:
 	float Alpha = 0.f;
 	float Target = 0.f;
@@ -145,7 +150,7 @@ private:
 	void Overlap(UPrimitiveComponent* Overlapped, AActor* Other, UPrimitiveComponent* OtherComp,
 		int32 BodyIndex, bool bSweep, const FHitResult& Hit);
 	UFUNCTION()
-	void HandleDispatcher(AActor* InstigatorActor);
+	void HandleDispatcher(AActor* InstigatorActor, float Range);
 };
 
 UCLASS(Blueprintable)
@@ -157,10 +162,21 @@ public:
 	FPBLabActivation OnInteract;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Labs")
 	float Range = 350.f;
+	// Optional teaching adapter. Existing input systems can call InteractFrom directly.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Labs")
+	bool bBindKeyboard = true;
 	UFUNCTION(BlueprintCallable, Category="Labs")
 	void Interact();
+	UFUNCTION(BlueprintCallable, Category="Labs")
+	void InteractFrom(AActor* InstigatorActor);
 protected:
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+private:
+	TWeakObjectPtr<APlayerController> BoundController;
+	FTimerHandle BindTimer;
+	TWeakObjectPtr<UInputComponent> BoundInputComponent;
+	void RefreshInput();
 };
 
 UCLASS(Blueprintable)

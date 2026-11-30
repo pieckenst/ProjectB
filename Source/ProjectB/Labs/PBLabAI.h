@@ -8,6 +8,7 @@
 
 class UBehaviorTree;
 class UBlackboardComponent;
+class APawn;
 
 UCLASS(Blueprintable)
 class PROJECTB_API APBLabAgent : public ACharacter
@@ -17,6 +18,13 @@ public:
 	APBLabAgent();
 	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Labs|AI")
 	TArray<TObjectPtr<AActor>> PatrolPoints;
+	// Relative to the agent's initial transform; no level actors are required.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Labs|AI")
+	TArray<FVector> LocalPatrolOffsets = {FVector(350,0,0), FVector(350,350,0), FVector(0,350,0), FVector::ZeroVector};
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Labs|AI")
+	TObjectPtr<AActor> ExplicitChaseTarget;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Labs|AI")
+	bool bUseLocalPatrolFallback = true;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Labs|AI")
 	bool bChasePlayer = false;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Labs|AI", meta=(ClampMin="0.1"))
@@ -43,6 +51,10 @@ private:
 	bool bTreeAttempted = false;
 	bool bStartingMove = false;
 	FTimerHandle NextMoveTimer;
+	FTimerHandle TargetRefreshTimer;
+	FTransform PatrolOrigin;
+	AActor* ResolveChaseTarget() const;
+	void RefreshChaseTarget();
 	void NextMove();
 	void Schedule(float Delay);
 };
