@@ -97,10 +97,10 @@ AActor* APBLabAIController::ResolveChaseTarget() const
 	for (auto It=GetWorld()->GetPlayerControllerIterator();It;++It)
 	{
 		const auto* PC=It->Get();
-		APawn* Pawn=PC?PC->GetPawn():nullptr;
-		if (!IsValid(Pawn)||Pawn==Agent||Pawn->GetWorld()!=GetWorld()) continue;
-		const double D=FVector::DistSquared(Agent->GetActorLocation(),Pawn->GetActorLocation());
-		if (D<Distance) {Distance=D;Best=Pawn;}
+		APawn* CandidatePawn=PC?PC->GetPawn():nullptr;
+		if (!IsValid(CandidatePawn)||CandidatePawn==Agent||CandidatePawn->GetWorld()!=GetWorld()) continue;
+		const double D=FVector::DistSquared(Agent->GetActorLocation(),CandidatePawn->GetActorLocation());
+		if (D<Distance) {Distance=D;Best=CandidatePawn;}
 	}
 	return Best;
 }

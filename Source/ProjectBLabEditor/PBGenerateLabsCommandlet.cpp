@@ -418,7 +418,7 @@ namespace
 			auto* Metal=Cast<UMaterialExpressionScalarParameter>(UMaterialEditingLibrary::CreateMaterialExpression(M,UMaterialExpressionScalarParameter::StaticClass(),-400,80));
 			auto* Rough=Cast<UMaterialExpressionScalarParameter>(UMaterialEditingLibrary::CreateMaterialExpression(M,UMaterialExpressionScalarParameter::StaticClass(),-400,240));
 			if (!Color||!Metal||!Rough) { ++Failures; return nullptr; }
-			Color->ParameterName=TEXT("BaseColor"); Color->DefaultValue=FLinearColor(0.12,0.3,0.7,1);
+			Color->ParameterName=TEXT("BaseColor"); Color->DefaultValue=FLinearColor(0.12f,0.3f,0.7f,1.f);
 			Metal->ParameterName=TEXT("Metallic"); Metal->DefaultValue=0.1f;
 			Rough->ParameterName=TEXT("Roughness"); Rough->DefaultValue=0.55f;
 			if (!UMaterialEditingLibrary::ConnectMaterialProperty(Color,TEXT(""),MP_BaseColor)
@@ -435,7 +435,7 @@ namespace
 			MI=NewAsset<UMaterialInstanceConstant>(TEXT("MI_LabCone"));
 			if (!MI) return nullptr;
 			UMaterialEditingLibrary::SetMaterialInstanceParent(MI,M);
-			UMaterialEditingLibrary::SetMaterialInstanceVectorParameterValue(MI,TEXT("BaseColor"),FLinearColor(0.8,0.25,0.08,1));
+			UMaterialEditingLibrary::SetMaterialInstanceVectorParameterValue(MI,TEXT("BaseColor"),FLinearColor(0.8f,0.25f,0.08f,1.f));
 			UMaterialEditingLibrary::SetMaterialInstanceScalarParameterValue(MI,TEXT("Roughness"),0.35f);
 			UMaterialEditingLibrary::SetMaterialInstanceScalarParameterValue(MI,TEXT("Metallic"),0.2f);
 			UMaterialEditingLibrary::UpdateMaterialInstance(MI);
