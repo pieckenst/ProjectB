@@ -4,11 +4,17 @@ This is a new isolated lab pack. The original Pulsar_BP, game maps, RPG template
 
 ## Generate real assets without the graphical editor
 
-Close Unreal Editor before building. Run on a PC with the same UE5.8 source build and C++ toolchain:
+Close Unreal Editor before building. A normal Epic Games Launcher UE 5.8 installation is intended to work; a GitHub engine checkout and engine recompilation are not prerequisites. Install a supported MSVC C++ toolchain and Windows SDK for UE 5.8. The editor-only module must compile/link against the selected engine; API/export compatibility with installed builds has not yet been verified.
 
-    powershell -ExecutionPolicy Bypass -File .\Scripts\Generate-LabAssets.ps1 -EngineRoot E:\unrealengine58\UE_5.8
+On the laptop, auto-detect UE 5.8 and limit parallel project compilation (optional):
 
-For an already compiled editor use -SkipBuild. UnrealEditor-Cmd runs a native editor-only commandlet with NullRHI, so there is no viewport rendering. The Unreal installation is still required: .uasset packages are serialized by the engine, not invented as text files. If NullRHI is incompatible with the installed engine's shader/material compile, remove that flag and run the command again; the windowed editor is not required. The generator is additive, refuses to overwrite on-disk assets, reports errors through its exit code and checks the presence of all 26 expected packages. Existing assets are checked for compatible types and generated Blueprint classes, and agent animation/tree dependencies are checked before reporting success. Invalid or conflicting packages are reported without overwriting them. A successful save is required before generating dependent assets. Presence is not a runtime test. Generated packages are deliberately not committed here: this environment cannot run UE.
+    powershell -ExecutionPolicy Bypass -File .\Scripts\Generate-LabAssets.ps1 -MaxParallelActions 2
+
+On any PC, select an engine explicitly if auto-detection fails or multiple installs exist:
+
+    powershell -ExecutionPolicy Bypass -File .\Scripts\Generate-LabAssets.ps1 -EngineRoot 'C:\path\to\UE_5.8'
+
+The script checks UE_ENGINE_ROOT, registered custom engines, the Launcher registry/manifest and standard Program Files directories. It validates Engine/Build/Build.version and refuses another major/minor version. Use -BuildOnly to isolate compilation, -SkipBuild for an already compiled project on the selected engine, or -UseRendering to omit NullRHI. Build ProjectB locally on each machine; do not copy source-build DLLs to a Launcher engine. UnrealEditor-Cmd runs a native editor-only commandlet with NullRHI, so there is no viewport rendering. The Unreal installation is still required: .uasset packages are serialized by the engine, not invented as text files. If NullRHI is incompatible with the installed engine's shader/material compile, rerun with -UseRendering (and -SkipBuild if the local build is current); the windowed editor is not required. The generator is additive, refuses to overwrite on-disk assets, reports errors through its exit code and checks the presence of all 26 expected packages. Existing assets are checked for compatible types and generated Blueprint classes, and agent animation/tree dependencies are checked before reporting success. Invalid or conflicting packages are reported without overwriting them. A successful save is required before generating dependent assets. Presence is not a runtime test. Generated packages are deliberately not committed here: this environment cannot run UE.
 
 All paths below are under /Game/ProjectB/Labs/Generated. No existing content is edited.
 

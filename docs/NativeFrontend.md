@@ -4,7 +4,7 @@ This change adds a C++/UMG frontend via UPBMenuSubsystem, an automatically insta
 
 ## Build and launch
 
-1. Close the editor, regenerate project files if needed, build ProjectBEditor Win64 Development using the same UE 5.8 installation as the project.
+1. Close the editor, regenerate project files if needed, build ProjectBEditor Win64 Development using the local UE 5.8 installation (Launcher or compatible source build). Only project modules need rebuilding on an installed engine; see LabAutomation.md for auto-detection and -BuildOnly. Do not copy binaries between different engine builds.
 2. Launch Standalone or a packaged build from any game map. The frontend is a startup overlay on the first playable map, not a separate empty menu level. Play/Resume dismisses it; travel does not reopen it.
 3. PIE skips automatic startup menu; F10 opens it manually (Esc may be intercepted by the editor). Use -PBNoMenu to skip automatic startup in standalone. Use -PBLaptop to apply the laptop preset once per process before normal gameplay; this does not automatically save unless settings are applied in the menu.
 4. The primary local player gets the menu regardless of the controller or GameMode. Use F10 from gameplay or an RPG UI; Esc opens from viewport gameplay and remains available to other focused modal UI. Existing ProjectB controller Blueprint calls forward to the subsystem. Any Blueprint can obtain it with FromController (or Get Local Player Subsystem) and call OpenMenu, CloseMenu, ToggleMenu.
