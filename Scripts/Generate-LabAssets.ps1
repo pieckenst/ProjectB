@@ -4,6 +4,7 @@ param(
     [switch]$SkipBuild,
     [switch]$BuildOnly,
     [switch]$UseRendering,
+    [switch]$RepairTimelines,
     [ValidateRange(0,128)][int]$MaxParallelActions = 0
 )
 $ErrorActionPreference = 'Stop'
@@ -92,6 +93,8 @@ if ($BuildOnly) { Write-Host 'ProjectBEditor build completed.'; return }
 
 $EditorArgs = @($Project,'-run=PBGenerateLabs','-unattended','-nop4','-nosplash','-stdout','-FullStdOutLogOutput')
 if (!$UseRendering) { $EditorArgs += '-NullRHI' }
+if ($RepairTimelines) { $EditorArgs += '-RepairTimelines' }
 & $Editor @EditorArgs
 if ($LASTEXITCODE -ne 0) { throw "Lab asset generation failed: $LASTEXITCODE; inspect Saved\Logs" }
-Write-Host 'Generated assets: Content\ProjectB\Labs\Generated. Existing assets were not overwritten.'
+if ($RepairTimelines) { Write-Host 'Timeline repair completed. Only the two timeline Blueprint packages may have changed.' }
+else { Write-Host 'Generated assets: Content\ProjectB\Labs\Generated. Existing assets were not overwritten.' }

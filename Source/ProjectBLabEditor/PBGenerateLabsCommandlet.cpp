@@ -59,6 +59,7 @@
 #include "UObject/UnrealType.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "Misc/Parse.h"
 #include "HAL/FileManager.h"
 #include "Components/SkeletalMeshComponent.h"
 
@@ -108,6 +109,41 @@ namespace
 		UE_LOG(LogPBLabGen,Display,TEXT("%s %s"),OK?TEXT("Saved"):TEXT("FAILED"),*Filename);
 		return OK;
 	}
+	// Placed actors in external packages serialize references to their timeline
+	// template and float curves. Those referenced subobjects must be public.
+	bool MakeTimelineReferencesPublic(UBlueprint* BP,const TCHAR* TimelineName,bool& bChanged)
+	{
+		const FString TemplateName=FString(TimelineName)+TEXT("_Template");
+		auto MakePublic=[&bChanged](UObject* Object)
+		{
+			if (Object && !Object->HasAnyFlags(RF_Public))
+			{
+				Object->SetFlags(RF_Public);
+				bChanged=true;
+			}
+		};
+		auto FixTemplate=[&](UTimelineTemplate* Template)
+		{
+			if (!Template) return;
+			MakePublic(Template);
+			for (const FTTFloatTrack& Track:Template->FloatTracks)
+			{
+				if (Track.CurveFloat && Track.CurveFloat->GetOutermost()==BP->GetOutermost())
+					MakePublic(Track.CurveFloat);
+			}
+		};
+		for (UTimelineTemplate* Template:BP->Timelines)
+			if (Template && Template->GetName()==TemplateName) FixTemplate(Template);
+		auto* Generated=BP->GeneratedClass ? FindObject<UTimelineTemplate>(BP->GeneratedClass,*TemplateName) : nullptr;
+		if (!Generated)
+		{
+			++Failures;
+			UE_LOG(LogPBLabGen,Error,TEXT("Missing compiled timeline template %s in %s"),*TemplateName,*BP->GetPathName());
+			return false;
+		}
+		FixTemplate(Generated);
+		return true;
+	}
 	bool Compile(UBlueprint* BP)
 	{
 		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
@@ -140,6 +176,16 @@ namespace
 			return nullptr;
 		}
 		return BP;
+	}
+	bool RepairTimelineAsset(const TCHAR* Name,const TCHAR* TimelineName,UClass* Parent)
+	{
+		auto* BP=ExistingBP(Name,Parent);
+		if (!BP) return false;
+		bool bChanged=false;
+		if (!MakeTimelineReferencesPublic(BP,TimelineName,bChanged)) return false;
+		if (bChanged) return Save(BP);
+		UE_LOG(LogPBLabGen,Display,TEXT("Timeline references already public: %s"),*BP->GetPathName());
+		return true;
 	}
 	UBlueprint* NewBP(const TCHAR* Name,UClass* Parent,EBlueprintType Type=BPTYPE_Normal)
 	{
@@ -239,11 +285,12 @@ namespace
 		{
 			auto* Template=FBlueprintEditorUtils::AddNewTimeline(BP,TEXT("LightTimeline"));
 			if (!Template) { ++Failures; return nullptr; }
+			Template->SetFlags(RF_Public);
 			Template->TimelineLength=10.f;
 			Template->LengthMode=TL_TimelineLength;
 			FTTFloatTrack Track;
 			Track.SetTrackName(TEXT("Intensity"),Template);
-			Track.CurveFloat=NewObject<UCurveFloat>(Template,TEXT("IntensityCurve"),RF_Transactional);
+			Track.CurveFloat=NewObject<UCurveFloat>(Template,TEXT("IntensityCurve"),RF_Public|RF_Transactional);
 			auto& C=Track.CurveFloat->FloatCurve;
 			const FKeyHandle A=C.AddKey(0,0),B=C.AddKey(10,5000);
 			C.SetKeyInterpMode(A,RCIM_Cubic); C.SetKeyTangentMode(A,RCTM_Auto);
@@ -273,6 +320,8 @@ namespace
 		auto* CDO=Cast<APBLabPulsar>(BP->GeneratedClass->GetDefaultObject());
 		CDO->bAutoStart=false; // generated BeginPlay owns startup
 		CDO->Mode=static_cast<EPBLabPulsarMode>(Mode);
+		bool bChanged=false;
+		if (bLiteralTimeline && !MakeTimelineReferencesPublic(BP,TEXT("LightTimeline"),bChanged)) return nullptr;
 		return Save(BP) ? BP : nullptr;
 	}
 	UBlueprint* MakeChild(const TCHAR* Name,UClass* Parent,TFunctionRef<void(UObject*)> Defaults)
@@ -336,11 +385,12 @@ namespace
 		Connect(G,Animate->FindPin(TEXT("bOpen")),Branch->FindPin(TEXT("Condition")));
 		auto* Template=FBlueprintEditorUtils::AddNewTimeline(BP,TEXT("LidTimeline"));
 		if (!Template) {++Failures;return nullptr;}
+		Template->SetFlags(RF_Public);
 		Template->TimelineLength=1.f;
 		Template->LengthMode=TL_TimelineLength;
 		FTTFloatTrack Track;
 		Track.SetTrackName(TEXT("Alpha"),Template);
-		Track.CurveFloat=NewObject<UCurveFloat>(Template,TEXT("LidCurve"),RF_Transactional);
+		Track.CurveFloat=NewObject<UCurveFloat>(Template,TEXT("LidCurve"),RF_Public|RF_Transactional);
 		Track.CurveFloat->FloatCurve.AddKey(0,0);
 		Track.CurveFloat->FloatCurve.AddKey(1,1);
 		// Timeline nodes allocate visible output pins using the display-track order.
@@ -356,6 +406,8 @@ namespace
 		auto* Finish=Call(G,APBLabChest::StaticClass(),TEXT("CompleteLidAnimation"),950,240);
 		Connect(G,Timeline->GetFinishedPin(),Exec(Finish));
 		if (Before!=Failures||!Compile(BP)) return nullptr;
+		bool bChanged=false;
+		if (!MakeTimelineReferencesPublic(BP,TEXT("LidTimeline"),bChanged)) return nullptr;
 		return Save(BP) ? BP : nullptr;
 	}
 	UTexture2D* MakeTexture(const TCHAR* Name,int32 Kind)
@@ -610,9 +662,16 @@ UPBGenerateLabsCommandlet::UPBGenerateLabsCommandlet()
 {
 	IsClient=false; IsServer=false; IsEditor=true; LogToConsole=true;
 }
-int32 UPBGenerateLabsCommandlet::Main(const FString&)
+int32 UPBGenerateLabsCommandlet::Main(const FString& Params)
 {
 	Failures=0;
+	if (FParse::Param(*Params,TEXT("RepairTimelines")))
+	{
+		const bool bPulsar=RepairTimelineAsset(TEXT("BP_LabPulsarTimeline"),TEXT("LightTimeline"),APBLabPulsar::StaticClass());
+		const bool bChest=RepairTimelineAsset(TEXT("BP_LabChestTimeline"),TEXT("LidTimeline"),APBLabChest::StaticClass());
+		UE_LOG(LogPBLabGen,Display,TEXT("Timeline repair: %d/2 assets checked; %d failures."),int32(bPulsar)+int32(bChest),Failures);
+		return bPulsar && bChest && !Failures ? 0 : 1;
+	}
 	MakePulsar(TEXT("BP_LabPulsarTimeline"),0,true);
 	MakeTickExample();
 	MakePulsar(TEXT("BP_LabPulsarFourWaves"),0,false);
