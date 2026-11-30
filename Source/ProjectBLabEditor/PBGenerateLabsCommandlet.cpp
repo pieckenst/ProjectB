@@ -169,12 +169,20 @@ namespace
 		if (N) for (UEdGraphPin* P : N->Pins) if (P && P->Direction==D) return P;
 		return nullptr;
 	}
-	bool Connect(UEdGraph* G,UEdGraphPin* A,UEdGraphPin* B)
+	bool Connect(UEdGraph* G,UEdGraphPin* A,UEdGraphPin* B,const TCHAR* Context=TEXT("graph connection"))
 	{
 		if (!A || !B || !G->GetSchema()->TryCreateConnection(A,B))
 		{
 			++Failures;
-			UE_LOG(LogPBLabGen,Error,TEXT("Cannot connect graph pins in %s"),*G->GetName());
+			auto Describe=[](UEdGraphPin* P)->FString
+			{
+				if (!P) return TEXT("<missing pin>");
+				return FString::Printf(TEXT("%s.%s (%s/%s)"),*P->GetOwningNode()->GetName(),
+					*P->PinName.ToString(),*P->PinType.PinCategory.ToString(),*P->PinType.PinSubCategory.ToString());
+			};
+			const FString Reason=A&&B?G->GetSchema()->CanCreateConnection(A,B).Message.ToString():TEXT("A required pin does not exist");
+			UE_LOG(LogPBLabGen,Error,TEXT("Cannot connect graph pins in %s [%s]: %s -> %s; %s"),
+				*G->GetPathName(),Context,*Describe(A),*Describe(B),*Reason);
 			return false;
 		}
 		return true;
@@ -240,14 +248,17 @@ namespace
 			const FKeyHandle A=C.AddKey(0,0),B=C.AddKey(10,5000);
 			C.SetKeyInterpMode(A,RCIM_Cubic); C.SetKeyTangentMode(A,RCTM_Auto);
 			C.SetKeyInterpMode(B,RCIM_Cubic); C.SetKeyTangentMode(B,RCTM_Auto);
-			Template->FloatTracks.Add(Track);
+			// Timeline nodes allocate visible output pins using the display-track order.
+			const int32 TrackIndex=Template->FloatTracks.Add(Track);
+			Template->AddDisplayTrack(FTTTrackId(FTTTrackBase::TT_FloatInterp,TrackIndex));
 			auto* T=Node<UK2Node_Timeline>(G,600,0,[Template](auto* N){ N->TimelineName=TEXT("LightTimeline"); N->TimelineGuid=Template->TimelineGuid; });
+			if (!T->FindPin(TEXT("Intensity"),EGPD_Output)) T->ReconstructNode();
 			auto* Intensity=Call(G,APBLabPulsar::StaticClass(),TEXT("SetLabIntensity"),950,0);
 			Connect(G,Then(Print),T->GetPlayFromStartPin());
 			Connect(G,Then(Custom),T->GetPlayFromStartPin());
 			Connect(G,T->GetUpdatePin(),Exec(Intensity));
 			// Use the exported UEdGraphNode API: GetTrackPin is not exported by installed UE 5.8.4.
-			Connect(G,T->FindPin(FName(TEXT("Intensity")), EGPD_Output),Intensity?Intensity->FindPin(TEXT("Intensity")):nullptr);
+			Connect(G,T->FindPin(FName(TEXT("Intensity")), EGPD_Output),Intensity?Intensity->FindPin(TEXT("Intensity")):nullptr,TEXT("LightTimeline.Intensity -> SetLabIntensity.Intensity"));
 		}
 		else
 		{
@@ -332,13 +343,16 @@ namespace
 		Track.CurveFloat=NewObject<UCurveFloat>(Template,TEXT("LidCurve"),RF_Transactional);
 		Track.CurveFloat->FloatCurve.AddKey(0,0);
 		Track.CurveFloat->FloatCurve.AddKey(1,1);
-		Template->FloatTracks.Add(Track);
+		// Timeline nodes allocate visible output pins using the display-track order.
+		const int32 TrackIndex=Template->FloatTracks.Add(Track);
+		Template->AddDisplayTrack(FTTTrackId(FTTTrackBase::TT_FloatInterp,TrackIndex));
 		auto* Timeline=Node<UK2Node_Timeline>(G,600,0,[Template](auto* N){N->TimelineName=TEXT("LidTimeline");N->TimelineGuid=Template->TimelineGuid;});
+		if (!Timeline->FindPin(TEXT("Alpha"),EGPD_Output)) Timeline->ReconstructNode();
 		Connect(G,Branch->FindPin(UEdGraphSchema_K2::PN_Then),Timeline->GetPlayPin());
 		Connect(G,Branch->FindPin(UEdGraphSchema_K2::PN_Else),Timeline->GetReversePin());
 		auto* Set=Call(G,APBLabChest::StaticClass(),TEXT("SetLidAlpha"),950,0);
 		Connect(G,Timeline->GetUpdatePin(),Exec(Set));
-		Connect(G,Timeline->FindPin(FName(TEXT("Alpha")), EGPD_Output),Set?Set->FindPin(TEXT("Value")):nullptr);
+		Connect(G,Timeline->FindPin(FName(TEXT("Alpha")), EGPD_Output),Set?Set->FindPin(TEXT("Value")):nullptr,TEXT("LidTimeline.Alpha -> SetLidAlpha.Value"));
 		auto* Finish=Call(G,APBLabChest::StaticClass(),TEXT("CompleteLidAnimation"),950,240);
 		Connect(G,Timeline->GetFinishedPin(),Exec(Finish));
 		if (Before!=Failures||!Compile(BP)) return nullptr;
